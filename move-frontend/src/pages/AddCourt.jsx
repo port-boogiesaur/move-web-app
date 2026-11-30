@@ -5,22 +5,71 @@ import { checkCourtAchievements } from '../data/achievements';
 import { SPORTS } from '../data/seed';
 import { SURFACES } from '../data/reviews';
 import { Page, Card, Btn, Field, inputCls, SportIcon } from '../components/ui';
+import CourtLocationPicker from '../components/CourtLocationPicker';
+import CourtLocationSearch from '../components/CourtLocationSearch';
+
+const isValidCoordinate = (value, min, max) => {
+  if (value == null || String(value).trim() === '') return false;
+  const coordinate = Number(value);
+  return Number.isFinite(coordinate) && coordinate >= min && coordinate <= max;
+};
+const normalizedName = (name) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 
 export default function AddCourt() {
   const navigate = useNavigate();
-  const [form, setForm] = useState({ name: '', area: '', price: 300, courts: 2, amenities: '', bookingUrl: '', surface: '', lat: 10.3157, lng: 123.8854 });
+  const [form, setForm] = useState({ name: '', area: '', price: 300, courts: 2, amenities: '', bookingUrl: '', surface: '', lat: '', lng: '' });
   const [sports, setSports] = useState(['pickleball']);
   const [geoError, setGeoError] = useState('');
   const [error, setError] = useState('');
+  const [locationNotice, setLocationNotice] = useState('');
+  const [suggestionForName, setSuggestionForName] = useState('');
   const [saving, setSaving] = useState(false);
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const set = (k) => (e) => {
+    setForm((current) => ({ ...current, [k]: e.target.value }));
+    if (k === 'lat' || k === 'lng') {
+      setSuggestionForName('');
+      setError('');
+    }
+  };
+  const changeName = (name) => {
+    const selectedNameChanged = suggestionForName && normalizedName(name) !== suggestionForName;
+    setForm((current) => ({
+      ...current,
+      name,
+      ...(selectedNameChanged ? { area: '', lat: '', lng: '' } : {}),
+    }));
+    if (selectedNameChanged) {
+      setSuggestionForName('');
+      setLocationNotice('The court name changed. Choose a matching suggestion or place the pin again.');
+    }
+    setError('');
+  };
+  const setLocation = ({ latitude, longitude }) => {
+    setForm((current) => ({ ...current, lat: latitude, lng: longitude }));
+    setSuggestionForName('');
+    setLocationNotice('');
+    setError('');
+    setGeoError('');
+  };
+  const selectSuggestion = (suggestion) => {
+    setForm((current) => ({
+      ...current,
+      area: suggestion.address,
+      lat: suggestion.latitude,
+      lng: suggestion.longitude,
+    }));
+    setSuggestionForName(normalizedName(form.name));
+    setLocationNotice('');
+    setError('');
+    setGeoError('');
+  };
   const toggle = (key) => setSports((s) => (s.includes(key) ? s.filter((x) => x !== key) : [...s, key]));
 
   const useMyLocation = () => {
     setGeoError('');
     if (!navigator.geolocation) return setGeoError('Your browser does not support location.');
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => setForm((f) => ({ ...f, lat: coords.latitude, lng: coords.longitude })),
+      ({ coords }) => setLocation({ latitude: coords.latitude, longitude: coords.longitude }),
       () => setGeoError('Location is blocked. Allow it in your browser settings.'),
     );
   };
@@ -28,6 +77,10 @@ export default function AddCourt() {
   const submit = async (e) => {
     e.preventDefault();
     setError('');
+    if (!isValidCoordinate(form.lat, -90, 90) || !isValidCoordinate(form.lng, -180, 180)) {
+      setError('Pin the court on the map or enter valid latitude and longitude.');
+      return;
+    }
     setSaving(true);
     try {
       await addVenue({
@@ -46,12 +99,14 @@ export default function AddCourt() {
       setSaving(false);
     }
   };
+  const hasValidCoordinates = isValidCoordinate(form.lat, -90, 90) &&
+    isValidCoordinate(form.lng, -180, 180);
 
   return (
     <Page title="Add court" subtitle="List a court so players can find it">
       <Card>
         <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
-          <Field label="Court / club name"><input required className={inputCls} value={form.name} onChange={set('name')} /></Field>
+          <CourtLocationSearch query={form.name} onQueryChange={changeName} onSelect={selectSuggestion} />
           <Field label="Area"><input required className={inputCls} value={form.area} onChange={set('area')} placeholder="Ward 2, Minglanilla" /></Field>
           <div className="md:col-span-2">
             <span className="mb-1 block text-xs font-bold text-[#3d4a42]">Sports</span>
@@ -82,14 +137,21 @@ export default function AddCourt() {
           <div className="md:col-span-2">
             <Field label="Amenities (comma separated)"><input className={inputCls} value={form.amenities} onChange={set('amenities')} placeholder="Lighting, Parking" /></Field>
           </div>
-          <Field label="Latitude"><input type="number" step="any" required className={inputCls} value={form.lat} onChange={set('lat')} /></Field>
-          <Field label="Longitude"><input type="number" step="any" required className={inputCls} value={form.lng} onChange={set('lng')} /></Field>
+          <CourtLocationPicker latitude={form.lat} longitude={form.lng} onSelect={setLocation} />
+          {locationNotice && <p role="status" className="text-sm text-[#565e74] md:col-span-2">{locationNotice}</p>}
+          <Field label="Latitude"><input type="number" min="-90" max="90" step="any" className={inputCls} value={form.lat} onChange={set('lat')} /></Field>
+          <Field label="Longitude"><input type="number" min="-180" max="180" step="any" className={inputCls} value={form.lng} onChange={set('lng')} /></Field>
           <div className="flex flex-wrap items-center gap-3 md:col-span-2">
             <Btn type="button" variant="soft" onClick={useMyLocation}>Use my location for the pin</Btn>
             {geoError && <span role="alert" className="text-sm font-semibold text-[#ba1a1a]">{geoError}</span>}
           </div>
           {error && <p role="alert" className="text-sm font-semibold text-[#ba1a1a] md:col-span-2">{error}</p>}
-          <div className="md:col-span-2"><Btn type="submit" disabled={!sports.length || saving}>{saving ? 'Saving…' : 'Add court'}</Btn></div>
+          {!hasValidCoordinates && (
+            <p className="text-sm text-[#565e74] md:col-span-2">
+              Choose a location suggestion or place a valid pin on the map before adding this court.
+            </p>
+          )}
+          <div className="md:col-span-2"><Btn type="submit" disabled={!sports.length || saving || !hasValidCoordinates}>{saving ? 'Saving…' : 'Add court'}</Btn></div>
         </form>
       </Card>
     </Page>

@@ -13,7 +13,7 @@ let activityType;
 let location;
 let activityId;
 let tournamentId;
-let createdLocationId;
+const createdLocationIds = [];
 
 const request = (path, { method = "GET", token, body } = {}) => fetch(`${baseUrl}/api${path}`, {
   method,
@@ -61,7 +61,7 @@ after(async () => {
   if (activityId) await prisma.activity.deleteMany({ where: { id: activityId } });
   if (tournamentId) await prisma.tournament.deleteMany({ where: { id: tournamentId } });
   await prisma.user.deleteMany({ where: { email: { in: Object.keys(users).map(emailFor) } } });
-  if (createdLocationId) await prisma.location.deleteMany({ where: { id: createdLocationId } });
+  if (createdLocationIds.length) await prisma.location.deleteMany({ where: { id: { in: createdLocationIds } } });
   if (location) await prisma.location.deleteMany({ where: { id: location.id } });
   if (activityType) await prisma.activityType.deleteMany({ where: { id: activityType.id } });
   await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -215,6 +215,17 @@ test("shared database features survive refresh and enforce ownership", async () 
   assert.equal(rejoinedParticipation.status, "PENDING");
   assert.equal((await request(`/activities/${activityId}`, { token: users.player })).status, 200);
 
+  const missingCoordinates = await request("/locations", {
+    method: "POST",
+    token: users.host,
+    body: {
+      name: `Venue Without Coordinates ${suffix}`,
+      address: "Minglanilla",
+      sports: ["pickleball"],
+    },
+  });
+  assert.equal(missingCoordinates.status, 400);
+
   const venueCreate = await request("/locations", {
     method: "POST",
     token: users.host,
@@ -232,8 +243,57 @@ test("shared database features survive refresh and enforce ownership", async () 
   });
   assert.equal(venueCreate.status, 201);
   const savedVenue = await venueCreate.json();
-  createdLocationId = savedVenue.id;
+  createdLocationIds.push(savedVenue.id);
   assert.equal(savedVenue.createdById, (await prisma.user.findUnique({ where: { email: emailFor("host") } })).id);
+  assert.equal(Number(savedVenue.latitude), 10.24);
+  assert.equal(Number(savedVenue.longitude), 123.79);
+  const venueListing = await (await request("/locations")).json();
+  const listedVenue = venueListing.find((row) => row.id === savedVenue.id);
+  assert.equal(Number(listedVenue.latitude), 10.24);
+  assert.equal(Number(listedVenue.longitude), 123.79);
+
+  const duplicateVenue = await request("/locations", {
+    method: "POST",
+    token: users.host,
+    body: {
+      name: `  user   venue ${suffix}  `,
+      address: "  MINGLANILLA ",
+      latitude: 10.24,
+      longitude: 123.79,
+      sports: ["pickleball"],
+    },
+  });
+  assert.equal(duplicateVenue.status, 409);
+  assert.equal((await duplicateVenue.json()).message, "This court already exists.");
+
+  const sameNameDifferentAddress = await request("/locations", {
+    method: "POST",
+    token: users.host,
+    body: {
+      name: `User Venue ${suffix}`,
+      address: "Talisay",
+      latitude: 10.25,
+      longitude: 123.81,
+      sports: ["pickleball"],
+    },
+  });
+  assert.equal(sameNameDifferentAddress.status, 201);
+  createdLocationIds.push((await sameNameDifferentAddress.json()).id);
+
+  const concurrentVenueBody = {
+    name: `Concurrent Court ${suffix}`,
+    address: "Cebu City",
+    latitude: 10.31,
+    longitude: 123.88,
+    sports: ["pickleball"],
+  };
+  const concurrentVenueResponses = await Promise.all([
+    request("/locations", { method: "POST", token: users.host, body: concurrentVenueBody }),
+    request("/locations", { method: "POST", token: users.host, body: concurrentVenueBody }),
+  ]);
+  assert.deepEqual(concurrentVenueResponses.map((response) => response.status).sort(), [201, 409]);
+  const concurrentVenue = await concurrentVenueResponses.find((response) => response.status === 201).json();
+  createdLocationIds.push(concurrentVenue.id);
 
   const review = await request(`/locations/${location.id}/reviews`, {
     method: "PUT",
