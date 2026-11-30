@@ -156,6 +156,7 @@ export async function updateParticipation(participationId, status) {
     body: { status },
   });
   refreshLocalSnapshot();
+  window.dispatchEvent(new Event('move-notification-change'));
 }
 
 export async function addVenue({ name, area, price, courts, amenities, bookingUrl, surface, lat, lng, sports }) {

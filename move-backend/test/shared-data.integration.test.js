@@ -143,6 +143,7 @@ test("shared database features survive refresh and enforce ownership", async () 
   const listed = hostFeed.find((row) => row.id === activityId);
   assert.equal(listed.status, "CONFIRMED");
   assert.equal(listed.participants.some((row) => row.status === "PENDING"), true);
+  assert.equal(listed.participants.find((row) => row.status === "PENDING").user.name, "Player Updated");
 
   const accept = await request(`/activity-participants/${participation.id}`, {
     method: "PATCH",

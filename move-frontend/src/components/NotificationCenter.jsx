@@ -2,9 +2,31 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { IoClose, IoNotifications } from 'react-icons/io5';
 import { api } from '../data/api';
-import { FriendRequestCountContext } from '../data/notifications';
+import { NotificationCountsContext } from '../data/notifications';
 
-const eventKeyFor = (request) => `${request.id}:${request.updatedAt ?? request.createdAt ?? ''}`;
+const friendEvent = (request) => {
+  const eventKey = `${request.id}:${request.updatedAt ?? request.createdAt ?? ''}`;
+  return {
+    source: 'friend',
+    eventKey,
+    id: `notification:${eventKey}`,
+    message: `${request.user?.name ?? 'Someone'} added you`,
+    description: 'View your friend requests',
+    to: '/friends',
+  };
+};
+
+const joinRequestEvent = (activity, participant) => {
+  const eventKey = `open-play:${participant.id}`;
+  return {
+    source: 'open-play',
+    eventKey,
+    id: `notification:${eventKey}`,
+    message: `${participant.user?.name ?? 'Someone'} wants to join your Open Play`,
+    description: 'Review the join request',
+    to: `/open-play/${activity.id}`,
+  };
+};
 
 function readSeenEvents(storageKey) {
   try {
@@ -16,11 +38,11 @@ function readSeenEvents(storageKey) {
   }
 }
 
-export function NotificationBadge({ count, className = '' }) {
+export function NotificationBadge({ count, label, className = '' }) {
   if (!count) return null;
-  const label = count === 1 ? '1 pending friend request' : `${count} pending friend requests`;
+  const ariaLabel = label ?? `${count} pending notifications`;
   return (
-    <span aria-label={label} className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ba1a1a] px-1.5 text-[11px] font-bold text-white ${className}`}>
+    <span aria-label={ariaLabel} className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ba1a1a] px-1.5 text-[11px] font-bold text-white ${className}`}>
       {count > 99 ? '99+' : count}
     </span>
   );
@@ -49,7 +71,11 @@ export function ActionableNotificationToast({ notification, onOpen, onDismiss })
 
 export default function NotificationCenter({ userId, children }) {
   const navigate = useNavigate();
-  const [incomingCount, setIncomingCount] = useState(0);
+  const [counts, setCounts] = useState({
+    friendRequestCount: 0,
+    openPlayRequestCount: 0,
+    totalAttentionCount: 0,
+  });
   const [notifications, setNotifications] = useState([]);
   const currentNotification = notifications[0];
   const currentNotificationId = currentNotification?.id;
@@ -58,34 +84,78 @@ export default function NotificationCenter({ userId, children }) {
     if (!userId) return undefined;
     let active = true;
     let requestInFlight = false;
-    const storageKey = `move_seen_friend_request_notifications:${userId}`;
+    const storageKey = `move_seen_notifications:${userId}`;
     const seenInMemory = readSeenEvents(storageKey);
+    readSeenEvents(`move_seen_friend_request_notifications:${userId}`)
+      .forEach((eventKey) => seenInMemory.add(eventKey));
 
     const load = async () => {
       if (requestInFlight) return;
       requestInFlight = true;
       try {
-        const result = await api('/friends/requests');
+        const [friendResult, activityResult] = await Promise.allSettled([
+          api('/friends/requests'),
+          api('/activities'),
+        ]);
         if (!active) return;
-        const incoming = Array.isArray(result.incoming) ? result.incoming : [];
-        setIncomingCount(incoming.length);
 
-        const fresh = incoming.filter((request) => !seenInMemory.has(eventKeyFor(request)));
-        const liveEventKeys = new Set(incoming.map(eventKeyFor));
-        incoming.forEach((request) => seenInMemory.add(eventKeyFor(request)));
+        const freshCandidates = [];
+        const liveEventKeys = new Set();
+        const successfulSources = new Set();
+
+        if (friendResult.status === 'fulfilled' && Array.isArray(friendResult.value?.incoming)) {
+          const incoming = friendResult.value.incoming;
+          successfulSources.add('friend');
+          setCounts((current) => ({
+            ...current,
+            friendRequestCount: incoming.length,
+            totalAttentionCount: incoming.length + current.openPlayRequestCount,
+          }));
+          incoming.forEach((request) => {
+            const event = friendEvent(request);
+            liveEventKeys.add(event.eventKey);
+            freshCandidates.push(event);
+          });
+        } else {
+          console.warn('MOVE friend notifications:', friendResult.status === 'rejected'
+            ? friendResult.reason?.message
+            : 'Unexpected friend-request response');
+        }
+
+        if (activityResult.status === 'fulfilled' && Array.isArray(activityResult.value)) {
+          const hostRequests = activityResult.value.flatMap((activity) => (
+            activity.organizerId === userId
+              ? (activity.participants ?? [])
+                .filter((participant) => participant.status === 'PENDING' && participant.userId !== userId)
+                .map((participant) => joinRequestEvent(activity, participant))
+              : []
+          ));
+          successfulSources.add('open-play');
+          setCounts((current) => ({
+            ...current,
+            openPlayRequestCount: hostRequests.length,
+            totalAttentionCount: current.friendRequestCount + hostRequests.length,
+          }));
+          hostRequests.forEach((event) => {
+            liveEventKeys.add(event.eventKey);
+            freshCandidates.push(event);
+          });
+        } else {
+          console.warn('MOVE Open Play notifications:', activityResult.status === 'rejected'
+            ? activityResult.reason?.message
+            : 'Unexpected activity response');
+        }
+
+        const fresh = freshCandidates.filter((event) => !seenInMemory.has(event.eventKey));
+        freshCandidates.forEach((event) => seenInMemory.add(event.eventKey));
 
         setNotifications((current) => {
-          const live = current.filter((notification) => liveEventKeys.has(notification.eventKey));
+          const live = current.filter((notification) => (
+            !successfulSources.has(notification.source) || liveEventKeys.has(notification.eventKey)
+          ));
           const queuedKeys = new Set(live.map((notification) => notification.eventKey));
           const added = fresh
-            .filter((request) => !queuedKeys.has(eventKeyFor(request)))
-            .map((request) => ({
-              id: `friend-request:${eventKeyFor(request)}`,
-              eventKey: eventKeyFor(request),
-              message: `${request.user?.name ?? 'Someone'} added you`,
-              description: 'View your friend requests',
-              to: '/friends',
-            }));
+            .filter((event) => !queuedKeys.has(event.eventKey));
           return [...live, ...added];
         });
 
@@ -104,10 +174,12 @@ export default function NotificationCenter({ userId, children }) {
     load();
     const interval = window.setInterval(load, 10000);
     window.addEventListener('move-social-change', load);
+    window.addEventListener('move-notification-change', load);
     return () => {
       active = false;
       window.clearInterval(interval);
       window.removeEventListener('move-social-change', load);
+      window.removeEventListener('move-notification-change', load);
     };
   }, [userId]);
 
@@ -128,7 +200,7 @@ export default function NotificationCenter({ userId, children }) {
   };
 
   return (
-    <FriendRequestCountContext.Provider value={incomingCount}>
+    <NotificationCountsContext.Provider value={counts}>
       {children}
       {currentNotification && (
         <ActionableNotificationToast
@@ -137,6 +209,6 @@ export default function NotificationCenter({ userId, children }) {
           onDismiss={() => dismiss(currentNotification.id)}
         />
       )}
-    </FriendRequestCountContext.Provider>
+    </NotificationCountsContext.Provider>
   );
 }
