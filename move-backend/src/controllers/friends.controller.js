@@ -47,6 +47,7 @@ const getRequests = async (req, res) => {
         select: {
           id: true,
           createdAt: true,
+          updatedAt: true,
           requester: { select: userFields },
         },
         orderBy: { createdAt: "desc" },
@@ -56,6 +57,7 @@ const getRequests = async (req, res) => {
         select: {
           id: true,
           createdAt: true,
+          updatedAt: true,
           addressee: { select: userFields },
         },
         orderBy: { createdAt: "desc" },

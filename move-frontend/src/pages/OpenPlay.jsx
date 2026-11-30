@@ -22,7 +22,7 @@ export default function OpenPlay() {
     .filter((m) => sport === 'all' || m.sport === sport)
     .sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
 
-  // the host accepts or declines the request on the server; there is no "leave" endpoint yet
+  // The host accepts or declines join requests on the server.
   const join = async (m) => {
     setBusy(m.id);
     setError({});

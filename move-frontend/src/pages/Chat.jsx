@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { IoChevronBack, IoSend, IoChatbubblesOutline } from 'react-icons/io5';
+import { leaveActivity } from '../data/api';
 import { useUser } from '../data/db';
 import { useActivities } from '../data/activities';
 import { useThreads, useConversationWith, useMessages, sendMessage, markRead, useDirectUnread } from '../data/chat';
@@ -217,12 +218,15 @@ function RoomMembers({ members, currentUserId }) {
   );
 }
 
-function RoomSenderActions({ user, children }) {
+function RoomSenderActions({ user, activityId, canLeave, children }) {
   const { statusOf, loading: socialLoading } = useSocial();
+  const navigate = useNavigate();
   const [activeSender, setActiveSender] = useState(null);
   const [sendingId, setSendingId] = useState('');
   const [sentIds, setSentIds] = useState(() => new Set());
   const [requestError, setRequestError] = useState('');
+  const [leaving, setLeaving] = useState(false);
+  const [leaveError, setLeaveError] = useState('');
   const triggerRefs = useRef(new Map());
   const popoverRef = useRef(null);
 
@@ -262,6 +266,19 @@ function RoomSenderActions({ user, children }) {
       setRequestError(error.message);
     } finally {
       setSendingId('');
+    }
+  };
+
+  const leaveGame = async () => {
+    if (leaving) return;
+    setLeaving(true);
+    setLeaveError('');
+    try {
+      await leaveActivity(activityId);
+      navigate(`/open-play/${activityId}`, { replace: true });
+    } catch (error) {
+      setLeaveError(error.message);
+      setLeaving(false);
     }
   };
 
@@ -315,7 +332,13 @@ function RoomSenderActions({ user, children }) {
     );
   };
 
-  return children(renderMessageAuthor);
+  const headerAction = canLeave ? (
+    <Btn variant="danger" disabled={leaving} onClick={leaveGame} className="shrink-0 px-3 py-1.5 text-xs">
+      {leaving ? 'Leaving…' : 'Leave'}
+    </Btn>
+  ) : null;
+
+  return children(renderMessageAuthor, headerAction, leaveError);
 }
 
 function RoomThread({ matchId }) {
@@ -326,6 +349,9 @@ function RoomThread({ matchId }) {
 
   if (!match) return <div className="flex h-full items-center justify-center text-sm text-[#565e74]">Game not found.</div>;
   const canChat = match.hostId === user?.id || match.participants.some((participant) => (
+    participant.userId === user?.id && participant.status === 'ACCEPTED'
+  ));
+  const canLeave = match.hostId !== user?.id && match.participants.some((participant) => (
     participant.userId === user?.id && participant.status === 'ACCEPTED'
   ));
   if (!canChat) {
@@ -345,17 +371,18 @@ function RoomThread({ matchId }) {
     member.id && list.findIndex((other) => other.id === member.id) === index
   ));
   return (
-    <RoomSenderActions user={user}>
-      {(renderAuthor) => (
+    <RoomSenderActions user={user} activityId={matchId} canLeave={canLeave}>
+      {(renderAuthor, headerAction, leaveError) => (
         <ThreadView
           header={<>
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#85f8c4] text-[#002114]"><SportIcon sport={match.sport} size={20} /></span>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="truncate font-bold leading-tight">{match.title}</p>
               <p className="truncate text-xs text-[#565e74]">{fmtDate(match.date)}, {fmtTime(match.time)} · {match.joined.length} players</p>
             </div>
+            {headerAction}
           </>}
-          messages={messages} typing={false} showAuthor
+          messages={messages} typing={false} showAuthor error={leaveError}
           renderAuthor={renderAuthor}
           onSend={(t) => sendRoomMessage(matchId, t)}
           note={(

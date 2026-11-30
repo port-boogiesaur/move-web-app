@@ -73,6 +73,33 @@ test("shared database features survive refresh and enforce ownership", async () 
   await createAccount("player");
   await createAccount("other");
 
+  const playerUser = await prisma.user.findUnique({ where: { email: emailFor("player") } });
+  const friendRequest = await request("/friends/request", {
+    method: "POST",
+    token: users.other,
+    body: { userId: playerUser.id },
+  });
+  assert.equal(friendRequest.status, 201);
+  const firstFriendRequest = (await (await request("/friends/requests", { token: users.player })).json())
+    .incoming[0];
+  assert.ok(firstFriendRequest.updatedAt);
+  const declineFriend = await request(`/friends/requests/${firstFriendRequest.id}/decline`, {
+    method: "PATCH",
+    token: users.player,
+  });
+  assert.equal(declineFriend.status, 200);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const resentFriendRequest = await request("/friends/request", {
+    method: "POST",
+    token: users.other,
+    body: { userId: playerUser.id },
+  });
+  assert.equal(resentFriendRequest.status, 201);
+  const resentRequestRow = (await (await request("/friends/requests", { token: users.player })).json())
+    .incoming[0];
+  assert.equal(resentRequestRow.id, firstFriendRequest.id);
+  assert.notEqual(resentRequestRow.updatedAt, firstFriendRequest.updatedAt);
+
   const profileUpdate = await request("/profile", {
     method: "PATCH",
     token: users.player,
@@ -162,6 +189,30 @@ test("shared database features survive refresh and enforce ownership", async () 
   assert.equal(roomMessages[0].content, "See you at the court");
   const outsiderRoom = await request(`/activities/${activityId}/messages`, { token: users.other });
   assert.equal(outsiderRoom.status, 404);
+
+  const organizerLeave = await request(`/activity-participants/${activityId}/leave`, {
+    method: "DELETE",
+    token: users.host,
+  });
+  assert.equal(organizerLeave.status, 403);
+  const leave = await request(`/activity-participants/${activityId}/leave`, {
+    method: "DELETE",
+    token: users.player,
+  });
+  assert.equal(leave.status, 200);
+  assert.equal(await prisma.activityParticipant.findUnique({ where: { id: participation.id } }), null);
+  assert.ok(await prisma.activity.findUnique({ where: { id: activityId } }));
+  const playerRoomAfterLeave = await request(`/activities/${activityId}/messages`, { token: users.player });
+  assert.equal(playerRoomAfterLeave.status, 404);
+  const rejoin = await request(`/activity-participants/${activityId}/join`, {
+    method: "POST",
+    token: users.player,
+  });
+  assert.equal(rejoin.status, 201);
+  const rejoinedParticipation = (await rejoin.json()).participation;
+  assert.notEqual(rejoinedParticipation.id, participation.id);
+  assert.equal(rejoinedParticipation.status, "PENDING");
+  assert.equal((await request(`/activities/${activityId}`, { token: users.player })).status, 200);
 
   const venueCreate = await request("/locations", {
     method: "POST",

@@ -6,6 +6,8 @@ import { useNavigate } from 'react-router-dom';
 import { logout } from '../data/auth';
 import { ACHIEVEMENTS } from '../data/achievements';
 import Chibi from '../components/Chibi';
+import { NotificationBadge } from '../components/NotificationCenter';
+import { useFriendRequestCount } from '../data/notifications';
 import { IoLockClosed, IoGlobeOutline } from 'react-icons/io5';
 import { Page, Card, Btn, Avatar, Field, Empty, inputCls, fmtDate, fmtTime, SportIcon } from '../components/ui';
 
@@ -18,6 +20,7 @@ export default function Profile() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const navigate = useNavigate();
+  const friendRequestCount = useFriendRequestCount();
 
   useEffect(() => {
     let active = true;
@@ -79,7 +82,7 @@ export default function Profile() {
     <Page
       title="Profile"
       back={false}
-      actions={<div className="flex flex-wrap justify-end gap-2"><Btn to="/saved" variant="soft">Saved</Btn><Btn to="/leaderboard" variant="soft">Leaderboard</Btn><Btn to="/friends" variant="soft">Friends</Btn><Btn to="/settings" variant="soft">Settings</Btn></div>}
+      actions={<div className="flex flex-wrap justify-end gap-2"><Btn to="/saved" variant="soft">Saved</Btn><Btn to="/leaderboard" variant="soft">Leaderboard</Btn><Btn to="/friends" variant="soft">Friends <NotificationBadge count={friendRequestCount} /></Btn><Btn to="/settings" variant="soft">Settings</Btn></div>}
     >
       <p className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[#565e74]">{profile.isPrivate ? <><IoLockClosed /> Private profile</> : <><IoGlobeOutline /> Public profile</>} · change in Settings</p>
       <Card className="mb-4 flex items-center gap-4">

@@ -6,6 +6,8 @@ import { saveSettings, useSettings, useProfile } from '../data/db';
 import { logout } from '../data/auth';
 import { Avatar } from './ui';
 import { useUnread } from '../data/chat';
+import { NotificationBadge } from './NotificationCenter';
+import { useFriendRequestCount } from '../data/notifications';
 
 const CITIES = ['Cebu City', 'Mandaue', 'Lapu-Lapu', 'Talisay', 'Minglanilla'];
 
@@ -15,6 +17,7 @@ export default function Header() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const unread = useUnread();
+  const friendRequestCount = useFriendRequestCount();
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#e5eeff] bg-[#f8f9ff]/90 backdrop-blur-xl">
@@ -60,6 +63,7 @@ export default function Header() {
             >
               <Icon size={18} /> {label}
               {path === '/chat' && unread > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ba1a1a] px-1.5 text-[11px] font-bold text-white">{unread}</span>}
+              {path === '/profile' && <NotificationBadge count={friendRequestCount} />}
             </NavLink>
           ))}
         </nav>
@@ -68,8 +72,9 @@ export default function Header() {
           <Link to="/settings" aria-label="Settings" className="flex h-10 w-10 items-center justify-center rounded-full text-[#3d4a42] hover:bg-[#e5eeff]">
             <IoOptionsOutline size={22} />
           </Link>
-          <Link to="/profile" aria-label="Profile">
+          <Link to="/profile" aria-label="Profile" className="relative">
             <Avatar name={profile.name} src={profile.avatar} size={36} />
+            <NotificationBadge count={friendRequestCount} className="absolute -right-1 -top-1" />
           </Link>
           <button onClick={() => { logout(); navigate('/login'); }} aria-label="Log out" title="Log out" className="flex h-10 w-10 items-center justify-center rounded-full text-[#3d4a42] hover:bg-[#e5eeff]">
             <IoLogOutOutline size={22} />

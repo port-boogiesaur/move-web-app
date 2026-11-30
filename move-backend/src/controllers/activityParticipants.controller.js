@@ -67,6 +67,34 @@ const joinActivity = async (req, res) => {
   }
 };
 
+const leaveActivity = async (req, res) => {
+  const { activityId } = req.params;
+  const userId = req.user.id;
+
+  try {
+    const activity = await prisma.activity.findUnique({
+      where: { id: activityId },
+      select: { id: true, organizerId: true },
+    });
+    if (!activity) return res.status(404).json({ message: "Activity not found" });
+    if (activity.organizerId === userId) {
+      return res.status(403).json({ message: "The activity organizer cannot leave their own activity" });
+    }
+
+    const result = await prisma.activityParticipant.deleteMany({
+      where: { activityId, userId, status: "ACCEPTED" },
+    });
+    if (!result.count) {
+      return res.status(404).json({ message: "Accepted participation not found" });
+    }
+
+    res.json({ message: "You left the activity successfully" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Failed to leave activity" });
+  }
+};
+
 const updateParticipation = async (req, res) => {
   try {
     const { participationId } = req.params;
@@ -209,6 +237,7 @@ const getActivityParticipants = async (req, res) => {
 
 module.exports = {
   joinActivity,
+  leaveActivity,
   updateParticipation,
   getActivityParticipants,
 };

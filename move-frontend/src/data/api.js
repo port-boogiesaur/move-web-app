@@ -145,6 +145,11 @@ export async function requestToJoin(matchId) {
   refreshLocalSnapshot();
 }
 
+export async function leaveActivity(matchId) {
+  await api(`/activity-participants/${encodeURIComponent(matchId)}/leave`, { method: 'DELETE' });
+  refreshLocalSnapshot();
+}
+
 export async function updateParticipation(participationId, status) {
   await api(`/activity-participants/${encodeURIComponent(participationId)}`, {
     method: 'PATCH',

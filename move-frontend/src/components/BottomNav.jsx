@@ -1,9 +1,12 @@
 import { NavLink } from 'react-router-dom';
 import { navItems } from './navItems';
 import { useUnread } from '../data/chat';
+import { NotificationBadge } from './NotificationCenter';
+import { useFriendRequestCount } from '../data/notifications';
 
 export default function BottomNav() {
   const unread = useUnread();
+  const friendRequestCount = useFriendRequestCount();
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e5eeff] bg-[#f8f9ff]/95 backdrop-blur-xl md:hidden">
       <div className="flex h-16 items-center justify-around">
@@ -19,6 +22,7 @@ export default function BottomNav() {
             <span className="relative">
               <Icon size={24} />
               {path === '/chat' && unread > 0 && <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ba1a1a] px-1 text-[10px] font-bold text-white">{unread}</span>}
+              {path === '/profile' && <NotificationBadge count={friendRequestCount} className="absolute -right-2 -top-1.5" />}
             </span>
             {label}
           </NavLink>
