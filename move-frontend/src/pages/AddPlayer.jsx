@@ -8,13 +8,18 @@ import { Page, Card, Btn, Field, inputCls } from '../components/ui';
 export default function AddPlayer() {
   const navigate = useNavigate();
   const [form, setForm] = useState({ name: '', sport: 'pickleball', level: 'Beginner', area: '' });
+  const [error, setError] = useState('');
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     db.players.insert({ ...form, name: form.name.trim(), area: form.area.trim(), invited: false });
-    checkPlayerAchievement();
-    navigate('/players');
+    try {
+      await checkPlayerAchievement();
+      navigate('/players');
+    } catch (requestError) {
+      setError(requestError.message);
+    }
   };
 
   return (
@@ -33,6 +38,7 @@ export default function AddPlayer() {
               {['Any', 'Beginner', 'Intermediate', 'Advanced'].map((l) => <option key={l}>{l}</option>)}
             </select>
           </Field>
+          {error && <p role="alert" className="text-sm font-semibold text-[#ba1a1a] md:col-span-2">{error}</p>}
           <div className="md:col-span-2"><Btn type="submit">Add player</Btn></div>
         </form>
       </Card>

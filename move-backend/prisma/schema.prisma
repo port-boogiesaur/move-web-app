@@ -17,6 +17,11 @@ model User {
   passwordHash        String
   profilePicture      String?
   bio                 String?
+  skillLevel          String?
+  area                String?
+  sport               String?
+  isPrivate           Boolean  @default(false)
+  achievements        String[] @default([])
   createdAt           DateTime @default(now())
 
   organizedActivities Activity[]            @relation("ActivityOrganizer")
@@ -30,6 +35,13 @@ model User {
   directConversationsA Conversation[]        @relation("ConversationParticipantA")
   directConversationsB Conversation[]        @relation("ConversationParticipantB")
   sentMessages        Message[]             @relation("MessageSender")
+  locations           Location[]            @relation("LocationCreator")
+  reviews             Review[]
+  favorites           Favorite[]
+  organizedTournaments Tournament[]          @relation("TournamentOrganizer")
+  tournamentRegistrations TournamentRegistration[]
+  playLogs            PlayLog[]
+  activityMessages    ActivityMessage[]
 }
 
 // ─────────────────────────────────────────────
@@ -40,7 +52,8 @@ model ActivityType {
   id   String @id @default(uuid())
   name String @unique
 
-  activities Activity[]
+  activities  Activity[]
+  tournaments Tournament[]
 }
 
 // ─────────────────────────────────────────────
@@ -55,9 +68,19 @@ model Location {
   latitude    Decimal      @db.Decimal(10, 7)
   longitude   Decimal      @db.Decimal(10, 7)
   type        LocationType
+  sports      String[]     @default([])
+  courtCount  Int?
+  surface     String?
+  createdById String?
 
   facilityDetails FacilityDetails?
   activities      Activity[]
+  createdBy       User?                 @relation("LocationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  reviews         Review[]
+  favorites       Favorite[]
+  tournaments     Tournament[]
+
+  @@index([createdById])
 }
 
 // ─────────────────────────────────────────────
@@ -99,6 +122,8 @@ model Activity {
   bookingProof BookingProof?
   participants ActivityParticipant[]
   invitations  Invitation[]
+  messages     ActivityMessage[]
+  playLogs     PlayLog[]
 
   @@index([organizerId])
   @@index([activityTypeId])
@@ -216,6 +241,98 @@ model Message {
 
   @@index([conversationId, createdAt])
   @@index([conversationId, senderId, readAt])
+}
+
+model ActivityMessage {
+  id         String   @id @default(uuid())
+  activityId String
+  senderId   String
+  content    String   @db.VarChar(500)
+  createdAt  DateTime @default(now())
+
+  activity Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  sender   User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([activityId, createdAt])
+}
+
+model Review {
+  id         String   @id @default(uuid())
+  locationId String
+  userId     String
+  rating     Int
+  text       String?
+  surface    String?
+  photos     String[] @default([])
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([locationId, userId])
+  @@index([locationId, createdAt])
+}
+
+model Favorite {
+  id         String   @id @default(uuid())
+  locationId String
+  userId     String
+  createdAt  DateTime @default(now())
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([locationId, userId])
+  @@index([userId])
+}
+
+model Tournament {
+  id          String   @id @default(uuid())
+  organizerId String
+  locationId  String
+  activityTypeId String
+  name        String
+  date        DateTime
+  entryFee    Int      @default(0)
+  slots       Int
+  createdAt   DateTime @default(now())
+
+  organizer   User                    @relation("TournamentOrganizer", fields: [organizerId], references: [id], onDelete: Cascade)
+  location    Location                @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  activityType ActivityType           @relation(fields: [activityTypeId], references: [id], onDelete: Restrict)
+  registrations TournamentRegistration[]
+
+  @@index([date])
+  @@index([organizerId])
+}
+
+model TournamentRegistration {
+  id           String   @id @default(uuid())
+  tournamentId String
+  userId       String
+  createdAt    DateTime @default(now())
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tournamentId, userId])
+  @@index([userId])
+}
+
+model PlayLog {
+  id             String   @id @default(uuid())
+  userId         String
+  sport          String
+  date           DateTime @db.Date
+  activityId     String?
+  createdAt      DateTime @default(now())
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activity Activity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, activityId])
+  @@index([userId, date])
 }
 
 // ─────────────────────────────────────────────

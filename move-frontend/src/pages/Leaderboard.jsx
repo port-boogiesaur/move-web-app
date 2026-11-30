@@ -25,12 +25,25 @@ export default function Leaderboard() {
 
   const [weekOffset, setWeekOffset] = useState(0);
   const [scope, setScope] = useState('everyone');
-  const { rows, ws, me } = useLeaderboard({ weekOffset, scope });
+  const { rows, ws, me, error } = useLeaderboard({ weekOffset, scope });
   const above = [...rows].reverse().find((r) => r.rank < me.rank);
 
   const [form, setForm] = useState({ sport: profile.sport ?? 'pickleball', date: todayISO() });
   const [msg, setMsg] = useState('');
-  const submit = (e) => { e.preventDefault(); const res = logPlay(form); setMsg(res.ok ? 'Game logged.' : res.error); };
+  const [deleteError, setDeleteError] = useState('');
+  const submit = async (e) => {
+    e.preventDefault();
+    const result = await logPlay(form);
+    setMsg(result.ok ? 'Game logged.' : result.error);
+  };
+  const removePlay = async (id) => {
+    setDeleteError('');
+    try {
+      await deletePlay(id);
+    } catch (error) {
+      setDeleteError(error.message);
+    }
+  };
 
   return (
     <Page title="Leaderboard" subtitle="Weekly rankings by games played">
@@ -81,7 +94,8 @@ export default function Leaderboard() {
           </div>
         ))}
       </Card>
-      <p className="mt-2 text-xs text-[#565e74]">Demo mode: the other players' game counts are simulated until real accounts exist. Yours are real.</p>
+      {deleteError && <p role="alert" className="mt-2 text-sm font-semibold text-[#ba1a1a]">{deleteError}</p>}
+      {error && <p role="alert" className="mt-2 text-sm font-semibold text-[#ba1a1a]">{error}</p>}
 
       <h2 className="mb-2 mt-8 font-bold">Your recent games</h2>
       {plays.length === 0 ? <Empty title="No games logged yet" /> : (
@@ -89,7 +103,7 @@ export default function Leaderboard() {
           {plays.slice(0, 8).map((p) => (
             <Card key={p.id} className="flex items-center justify-between gap-3 py-3">
               <p className="flex items-center gap-2 font-semibold"><SportIcon sport={p.sport} size={18} /> {sportOf(p.sport).label} <span className="font-normal text-[#565e74]">· {fmtDate(p.date)}</span></p>
-              <button aria-label="Delete game" onClick={() => deletePlay(p.id)} className="rounded-full p-2 text-[#93000a] hover:bg-[#ffdad6]"><IoTrashOutline size={18} /></button>
+              <button aria-label="Delete game" onClick={() => removePlay(p.id)} className="rounded-full p-2 text-[#93000a] hover:bg-[#ffdad6]"><IoTrashOutline size={18} /></button>
             </Card>
           ))}
         </div>

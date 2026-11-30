@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { seed, defaultProfile } from './seed';
 
 const PREFIX = 'move_db_';
-const DB_VERSION = 4; // bump this to re-seed after you change seed.js
+const DB_VERSION = 6; // bump this to re-seed after you change seed.js
 const CHANGE = 'move-db-change';
 
 const read = (name, fallback = []) => {
@@ -45,31 +45,26 @@ export const db = {
   venues: table('venues'),
   matches: table('matches'),
   players: table('players'),
-  tournaments: table('tournaments'),
-  bookings: table('bookings'),
   users: table('users'),
-  requests: table('requests'),
-  reviews: table('reviews'),
-  favorites: table('favorites'),
   reminders: table('reminders'),
-  plays: table('plays'),
-  roomMessages: table('roomMessages'),
 };
 
 export function initDb() {
   if (localStorage.getItem(PREFIX + 'version') === String(DB_VERSION)) return;
+  ['bookings', 'favorites', 'plays', 'requests', 'reviews', 'roomMessages', 'tournaments']
+    .forEach((name) => localStorage.removeItem(PREFIX + name));
   Object.entries(seed).forEach(([name, rows]) => localStorage.setItem(PREFIX + name, JSON.stringify(rows)));
   localStorage.setItem(PREFIX + 'version', String(DB_VERSION));
   window.dispatchEvent(new Event(CHANGE));
 }
 
 export function resetDb() {
-  const keep = [PREFIX + 'users', PREFIX + 'session', PREFIX + 'token', PREFIX + 'requests'];
+  const keep = [PREFIX + 'users', PREFIX + 'session', PREFIX + 'token'];
   Object.keys(localStorage)
     .filter((k) => k.startsWith(PREFIX) && !keep.includes(k))
     .forEach((k) => localStorage.removeItem(k));
   initDb();
-  import('./api').then((m) => m.syncFromApi()).catch(() => {}); // venues + games live on the server
+  import('./api').then((m) => m.syncFromApi()).catch((error) => console.warn('MOVE API:', error.message));
 }
 
 // ---- session + current user (accounts live in the 'users' table) ----
@@ -86,14 +81,11 @@ export const getUser = () => {
 export const getProfile = () => {
   const u = getUser();
   if (!u) return defaultProfile;
-  const { pwHash, salt, ...profile } = u; // never expose the password hash
+  const profile = { ...u };
+  delete profile.pwHash;
+  delete profile.salt;
   return { ...defaultProfile, ...profile };
 };
-export const saveProfile = (patch) => {
-  const id = getSession();
-  if (id) db.users.update(id, patch);
-};
-
 function useLive(getter) {
   const [value, setValue] = useState(getter);
   useEffect(() => {

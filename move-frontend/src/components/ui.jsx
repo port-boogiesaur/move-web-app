@@ -6,7 +6,7 @@ import FavButton from './FavButton';
 import { RatingBadge } from './Stars';
 export { SportIcon };
 import { SPORTS } from '../data/seed';
-import { useSettings, useTable } from '../data/db';
+import { useSettings } from '../data/db';
 import { useSocial } from '../data/social';
 
 export const peso = (n) => `₱${Number(n).toLocaleString('en-PH')}`;
@@ -23,8 +23,6 @@ export const firstName = (n) => n.split(' ')[0];
 // joined names in matches are sometimes first names only, so match both
 export const isIn = (names, player) => names.includes(player.name) || names.includes(firstName(player.name));
 
-const usePlayers = () => useTable('players');
-
 export function Avatar({ name = '?', src, size = 40, className = '' }) {
   const initials = name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   return src ? (
@@ -35,12 +33,14 @@ export function Avatar({ name = '?', src, size = 40, className = '' }) {
 }
 
 export function FriendsJoining({ names }) {
-  const { friendIds } = useSocial();
-  const going = usePlayers().filter((p) => friendIds.has(p.id) && isIn(names, p));
+  const { friends } = useSocial();
+  const going = friends
+    .map((friendship) => friendship.user)
+    .filter((friend) => isIn(names, friend));
   if (!going.length) return null;
   return (
     <p className="mt-2 rounded-xl bg-[#85f8c4]/50 px-3 py-2 text-sm font-semibold text-[#002114]">
-      <IoPeople className="mr-1.5 inline align-[-2px]" /> {going.map((f) => firstName(f.name)).join(', ')} {going.length > 1 ? 'are' : 'is'} joining
+      <IoPeople className="mr-1.5 inline align-[-2px]" /> {going.map((friend) => firstName(friend.name)).join(', ')} {going.length > 1 ? 'are' : 'is'} joining
     </p>
   );
 }

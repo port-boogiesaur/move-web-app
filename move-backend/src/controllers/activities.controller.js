@@ -1,5 +1,49 @@
 const prisma = require("../config/prisma");
-const safeUser = require("../config/safeUser");
+const activityUser = {
+  select: { id: true, name: true, profilePicture: true, bio: true, isPrivate: true },
+};
+
+const serializeActivity = (activity, viewerId, friendIds) => {
+  const publicUser = (user) => {
+    if (!user) return user;
+    const hidden = user.isPrivate && user.id !== viewerId &&
+      viewerId !== activity.organizerId && !friendIds.has(user.id);
+    return {
+      id: user.id,
+      name: hidden ? "Private player" : user.name,
+      profilePicture: hidden ? null : user.profilePicture,
+      bio: hidden ? null : user.bio,
+    };
+  };
+  return {
+    ...activity,
+    organizer: publicUser(activity.organizer),
+    acceptedParticipantCount: activity.participants.filter((participant) => participant.status === "ACCEPTED").length,
+    participants: activity.participants
+      .filter((participant) => (
+        (participant.status === "ACCEPTED" &&
+          (!participant.user.isPrivate || participant.userId === viewerId ||
+            activity.organizerId === viewerId || friendIds.has(participant.userId))) ||
+        participant.userId === viewerId ||
+        activity.organizerId === viewerId
+      ))
+      .map((participant) => ({ ...participant, user: publicUser(participant.user) })),
+  };
+};
+
+const getFriendIds = async (viewerId) => {
+  if (!viewerId) return new Set();
+  const friendships = await prisma.friendship.findMany({
+    where: {
+      status: "ACCEPTED",
+      OR: [{ lowUserId: viewerId }, { highUserId: viewerId }],
+    },
+    select: { lowUserId: true, highUserId: true },
+  });
+  return new Set(friendships.map(({ lowUserId, highUserId }) => (
+    lowUserId === viewerId ? highUserId : lowUserId
+  )));
+};
 
 const createActivity = async (req, res) => {
   try {
@@ -12,14 +56,16 @@ const createActivity = async (req, res) => {
       startTime,
       endTime,
       maxParticipants,
-    } = req.body;
+    } = req.body ?? {};
 
     const organizerId = req.user.id;
 
     if (
-      !activityTypeId ||
-      !locationId ||
-      !title ||
+      typeof activityTypeId !== "string" ||
+      typeof locationId !== "string" ||
+      typeof title !== "string" ||
+      !title.trim() ||
+      title.trim().length > 120 ||
       !date ||
       !startTime
     ) {
@@ -59,26 +105,46 @@ const createActivity = async (req, res) => {
       });
     }
 
+    const parsedDate = new Date(date);
+    const parsedStart = new Date(startTime);
+    const parsedEnd = endTime ? new Date(endTime) : null;
+    const capacity = maxParticipants == null ? null : Number(maxParticipants);
+    if (
+      Number.isNaN(parsedDate.getTime()) ||
+      Number.isNaN(parsedStart.getTime()) ||
+      (parsedEnd && Number.isNaN(parsedEnd.getTime())) ||
+      parsedStart <= new Date() ||
+      (parsedEnd && parsedEnd <= parsedStart) ||
+      (description != null && (typeof description !== "string" || description.length > 1000)) ||
+      (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 100))
+    ) {
+      return res.status(400).json({ message: "Activity date, time, or capacity is invalid" });
+    }
+
     const activity = await prisma.activity.create({
       data: {
         organizerId,
         activityTypeId,
         locationId,
-        title,
-        description,
-        date: new Date(date),
-        startTime: new Date(startTime),
-        endTime: endTime ? new Date(endTime) : null,
-        maxParticipants: maxParticipants
-          ? Number(maxParticipants)
-          : null,
-        status: "DRAFT",
+        title: title.trim(),
+        description: description?.trim() || null,
+        date: parsedDate,
+        startTime: parsedStart,
+        endTime: parsedEnd,
+        maxParticipants: capacity,
+        status: "CONFIRMED",
+      },
+      include: {
+        organizer: activityUser,
+        activityType: true,
+        location: true,
+        participants: { include: { user: activityUser } },
       },
     });
 
     res.status(201).json({
       message: "Activity created successfully",
-      activity,
+      activity: serializeActivity(activity, organizerId, new Set()),
     });
   } catch (error) {
     console.error(error);
@@ -93,13 +159,13 @@ const getActivities = async (req, res) => {
   try {
     const activities = await prisma.activity.findMany({
       include: {
-        organizer: safeUser,
+        organizer: activityUser,
         activityType: true,
         location: true,
         bookingProof: true,
         participants: {
           include: {
-            user: safeUser,
+            user: activityUser,
           },
         },
       },
@@ -108,7 +174,8 @@ const getActivities = async (req, res) => {
       },
     });
 
-    res.json(activities);
+    const friendIds = await getFriendIds(req.user?.id);
+    res.json(activities.map((activity) => serializeActivity(activity, req.user?.id, friendIds)));
   } catch (error) {
     console.error(error);
 
@@ -127,7 +194,7 @@ const getActivityById = async (req, res) => {
         id: activityId,
       },
       include: {
-        organizer: safeUser,
+        organizer: activityUser,
         activityType: true,
         location: {
           include: {
@@ -137,7 +204,7 @@ const getActivityById = async (req, res) => {
         bookingProof: true,
         participants: {
           include: {
-            user: safeUser,
+            user: activityUser,
           },
         },
       },
@@ -149,7 +216,8 @@ const getActivityById = async (req, res) => {
       });
     }
 
-    res.json(activity);
+    const friendIds = await getFriendIds(req.user?.id);
+    res.json(serializeActivity(activity, req.user?.id, friendIds));
   } catch (error) {
     console.error(error);
 

@@ -1,12 +1,13 @@
-import { useState } from 'react';
-import { useTable, useProfile, saveProfile, resetDb } from '../data/db';
+import { useEffect, useState } from 'react';
+import { useTable, useProfile, resetDb } from '../data/db';
+import { getProfileFromApi, updateProfileOnApi } from '../data/api';
 import { SPORTS } from '../data/seed';
 import { useNavigate } from 'react-router-dom';
 import { logout } from '../data/auth';
 import { ACHIEVEMENTS } from '../data/achievements';
 import Chibi from '../components/Chibi';
 import { IoLockClosed, IoGlobeOutline } from 'react-icons/io5';
-import { Page, Card, Btn, Avatar, Field, Empty, inputCls, fmtDate, fmtTime, sportOf, SportIcon } from '../components/ui';
+import { Page, Card, Btn, Avatar, Field, Empty, inputCls, fmtDate, fmtTime, SportIcon } from '../components/ui';
 
 export default function Profile() {
   const profile = useProfile();
@@ -14,7 +15,17 @@ export default function Profile() {
   const venues = useTable('venues');
   const [form, setForm] = useState(profile);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let active = true;
+    getProfileFromApi()
+      .then((serverProfile) => { if (active) setForm(serverProfile); })
+      .catch((requestError) => { if (active) setError(requestError.message); });
+    return () => { active = false; };
+  }, []);
 
   // shrink the photo to 256x256 so it fits in browser storage
   const pickPhoto = (e) => {
@@ -26,13 +37,40 @@ export default function Profile() {
       c.width = c.height = size;
       const side = Math.min(img.width, img.height);
       c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
-      saveProfile({ avatar: c.toDataURL('image/jpeg', 0.85) });
+      updateProfileOnApi({ avatar: c.toDataURL('image/jpeg', 0.85) })
+        .catch((requestError) => setError(requestError.message));
       URL.revokeObjectURL(img.src);
     };
     img.src = URL.createObjectURL(file);
     e.target.value = '';
   };
   const set = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setSaved(false); };
+  const save = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSaving(true);
+    try {
+      await updateProfileOnApi({
+        name: form.name.trim() || 'Player One',
+        area: form.area,
+        level: form.level,
+        sport: form.sport,
+      });
+      setSaved(true);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const removePhoto = async () => {
+    setError('');
+    try {
+      await updateProfileOnApi({ avatar: null });
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
 
   const myGames = matches.filter((m) => m.joined.includes(profile.name));
   const venueName = (id) => venues.find((v) => v.id === id)?.name ?? 'Venue';
@@ -54,14 +92,14 @@ export default function Profile() {
               {profile.avatar ? 'Change photo' : 'Add photo'}
               <input type="file" accept="image/*" className="hidden" onChange={pickPhoto} />
             </label>
-            {profile.avatar && <Btn variant="soft" onClick={() => saveProfile({ avatar: null })}>Remove</Btn>}
+            {profile.avatar && <Btn variant="soft" onClick={removePhoto}>Remove</Btn>}
           </div>
         </div>
       </Card>
       <Card>
         <form
           className="grid gap-4 md:grid-cols-2"
-          onSubmit={(e) => { e.preventDefault(); saveProfile({ name: form.name.trim() || 'Player One', area: form.area, sport: form.sport, level: form.level }); setSaved(true); }}
+          onSubmit={save}
         >
           <Field label="Display name"><input className={inputCls} value={form.name} onChange={set('name')} /></Field>
           <Field label="Home area"><input className={inputCls} value={form.area} onChange={set('area')} /></Field>
@@ -76,12 +114,13 @@ export default function Profile() {
             </select>
           </Field>
           <div className="flex items-center gap-3 md:col-span-2">
-            <Btn type="submit">Save profile</Btn>
+            <Btn type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</Btn>
             {saved && <span className="text-sm font-semibold text-[#006948]">Saved</span>}
           </div>
         </form>
       </Card>
 
+      {error && <p role="alert" className="mt-3 text-sm font-semibold text-[#ba1a1a]">{error}</p>}
       <h2 className="mb-2 mt-6 font-bold">Trophy case · {(profile.achievements ?? []).length}/{ACHIEVEMENTS.length}</h2>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
         {ACHIEVEMENTS.map((a) => {

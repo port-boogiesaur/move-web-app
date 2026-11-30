@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { IoSearch, IoCalendarOutline, IoAddCircleOutline, IoPeopleOutline, IoTrophyOutline, IoArrowForward, IoHeartOutline, IoStatsChartOutline } from 'react-icons/io5';
 import { useTable } from '../data/db';
+import { useUserCount } from '../data/userCount';
 import { SportChips, VenueCard, Btn, inputCls } from '../components/ui';
 
 const Hero3DModel = lazy(() => import('../components/Hero3DModel'));
@@ -21,8 +22,8 @@ export default function Discover() {
   const [sport, setSport] = useState('all');
   const [q, setQ] = useState('');
 
-  const players = useTable('players');
   const matches = useTable('matches');
+  const players = useUserCount();
   const popular = venues.filter((v) => sport === 'all' || v.sports.includes(sport));
 
   return (
@@ -41,7 +42,7 @@ export default function Discover() {
             <h1 className="bg-gradient-to-r from-[#0b1c30] via-[#0b1c30] to-[#006948] bg-clip-text text-3xl font-extrabold leading-tight tracking-tight text-transparent md:text-4xl">Open Play Weekend in Cebu</h1>
             <p className="text-sm leading-5 text-[#3d4a42]">Pickleball, padel and basketball runs forming fast across Metro Cebu. Join solo or with a partner.</p>
             <div className="flex flex-wrap gap-2 text-sm font-bold">
-              {[[venues.length, 'courts'], [matches.length, 'games'], [players.length, 'players']].map(([n, l]) => (
+              {[[venues.length, 'courts'], [matches.length, 'games'], [players, 'players']].map(([n, l]) => (
                 <span key={l} className="rounded-full bg-[#eff4ff] px-3 py-1 text-[#0b1c30]"><span className="text-[#006948]">{n}</span> {l}</span>
               ))}
             </div>

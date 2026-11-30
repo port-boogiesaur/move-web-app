@@ -7,6 +7,7 @@ const {
 } = require("../controllers/activities.controller");
 
 const authenticateToken = require("../middleware/auth.middleware");
+const optionalAuth = require("../middleware/optionalAuth.middleware");
 
 const router = express.Router();
 
@@ -14,8 +15,8 @@ const router = express.Router();
 router.post("/", authenticateToken, createActivity);
 
 // Public: anyone can browse activities
-router.get("/", getActivities);
+router.get("/", optionalAuth, getActivities);
 
-router.get("/:activityId", getActivityById);
+router.get("/:activityId", optionalAuth, getActivityById);
 
 module.exports = router;

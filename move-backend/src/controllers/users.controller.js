@@ -64,7 +64,18 @@ const getUsers = async (req, res) => {
   }
 };
 
+const getUserCount = async (req, res) => {
+  try {
+    const count = await prisma.user.count();
+    res.json({ count });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Failed to fetch user count" });
+  }
+};
+
 module.exports = {
   createUser,
   getUsers,
+  getUserCount,
 };

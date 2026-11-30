@@ -19,6 +19,7 @@ import Chat from './pages/Chat';
 import Saved from './pages/Saved';
 import Leaderboard from './pages/Leaderboard';
 import NotFound from './pages/NotFound';
+import ActivityDetails from './pages/ActivityDetails';
 import Auth from './pages/Auth';
 import AmbientBackground from './components/AmbientBackground';
 import { initDb } from './data/db';
@@ -40,6 +41,7 @@ export default function App() {
         <Route path="/map" element={<MapView />} />
         <Route path="/near-me" element={<NearMe />} />
         <Route path="/open-play" element={<OpenPlay />} />
+        <Route path="/open-play/:activityId" element={<ActivityDetails />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/book" element={<BookCourt />} />

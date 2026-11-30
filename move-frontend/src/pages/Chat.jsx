@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { IoChevronBack, IoSend, IoChatbubblesOutline } from 'react-icons/io5';
-import { useTable } from '../data/db';
+import { useUser } from '../data/db';
+import { useActivities } from '../data/activities';
 import { useThreads, useConversationWith, useMessages, sendMessage, markRead, useDirectUnread } from '../data/chat';
-import { useRooms, useRoomMessages, sendRoomMessage, markRoomRead, setOpenRoom, useRoomUnread } from '../data/rooms';
-import { useProfile } from '../data/db';
+import { useRooms, useRoomMessages, sendRoomMessage, useRoomUnread } from '../data/rooms';
 import { Avatar, Btn, fmtDate, fmtTime, SportIcon } from '../components/ui';
 
 const clock = (iso) => new Date(iso).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
@@ -105,15 +105,16 @@ function DirectThread({ playerId }) {
 }
 
 function RoomThread({ matchId }) {
-  const me = useProfile().name;
-  const match = useTable('matches').find((m) => m.id === matchId);
+  const user = useUser();
+  const { activities } = useActivities();
+  const match = activities.find((activity) => activity.id === matchId);
   const messages = useRoomMessages(matchId);
-  const unread = messages.filter((m) => m.from === 'them' && !m.read).length;
-  useEffect(() => { setOpenRoom(matchId); return () => setOpenRoom(null); }, [matchId]);
-  useEffect(() => { if (unread) markRoomRead(matchId); }, [unread, matchId]);
 
   if (!match) return <div className="flex h-full items-center justify-center text-sm text-[#565e74]">Game not found.</div>;
-  if (!match.joined.includes(me)) {
+  const canChat = match.hostId === user?.id || match.participants.some((participant) => (
+    participant.userId === user?.id && participant.status === 'ACCEPTED'
+  ));
+  if (!canChat) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
         <p className="font-bold">Join this game to chat with the group</p>
@@ -132,7 +133,7 @@ function RoomThread({ matchId }) {
       </>}
       messages={messages} typing={false} showAuthor
       onSend={(t) => sendRoomMessage(matchId, t)}
-      note={`In this room: ${match.joined.join(', ')}. Demo mode: replies from the group are automatic.`}
+      note={`In this room: ${match.joined.join(', ')}. Only the host and accepted players can message.`}
       emptyText="No messages yet. Say hi to the group."
     />
   );

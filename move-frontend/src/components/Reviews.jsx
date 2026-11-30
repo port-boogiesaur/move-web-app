@@ -43,12 +43,25 @@ export default function Reviews({ venue }) {
       setForm((f) => ({ ...f, photos: [...f.photos, ...shrunk].slice(0, MAX_PHOTOS) }));
     } catch (err) { setError(err.message); }
   };
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     if (!form.rating) return setError('Tap a star to rate this court.');
-    const res = saveReview(venue.id, form);
-    if (!res.ok) return setError(res.error);
-    setEditing(false); setError(''); setForm({ rating: 0, text: '', surface: '', photos: [] });
+    setError('');
+    try {
+      await saveReview(venue.id, form);
+      setEditing(false);
+      setForm({ rating: 0, text: '', surface: '', photos: [] });
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
+
+  const removeReview = async (id) => {
+    try {
+      await deleteReview(id);
+    } catch (requestError) {
+      setError(requestError.message);
+    }
   };
 
   return (
@@ -127,7 +140,7 @@ export default function Reviews({ venue }) {
               {r.userId === me?.id && !editing && (
                 <div className="flex shrink-0 gap-1">
                   <Btn variant="soft" onClick={startEdit}>Edit</Btn>
-                  <Btn variant="danger" onClick={() => window.confirm('Delete your review?') && deleteReview(r.id)}>Delete</Btn>
+                  <Btn variant="danger" onClick={() => window.confirm('Delete your review?') && removeReview(r.id)}>Delete</Btn>
                 </div>
               )}
             </div>

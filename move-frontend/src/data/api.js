@@ -11,6 +11,7 @@ export function setToken(token) {
   if (token) localStorage.setItem(TOKEN_KEY, token);
   else localStorage.removeItem(TOKEN_KEY);
   window.dispatchEvent(new Event('move-social-change'));
+  window.dispatchEvent(new Event('move-data-change'));
 }
 
 export async function api(path, { method = 'GET', body } = {}) {
@@ -44,7 +45,9 @@ const levelOf = (description) => (description?.startsWith(LEVEL_PREFIX) ? descri
 
 function toVenue(location, activities) {
   const details = location.facilityDetails;
-  const sports = [...new Set(activities.filter((a) => a.locationId === location.id).map((a) => sportKey(a.activityType)))];
+  const sports = location.sports?.length
+    ? location.sports
+    : [...new Set(activities.filter((a) => a.locationId === location.id).map((a) => sportKey(a.activityType)))];
   return {
     id: location.id,
     name: location.name,
@@ -55,14 +58,16 @@ function toVenue(location, activities) {
     type: location.type,
     sports,
     price: Number(details?.rates?.replace(/[^\d.]/g, '')) || 0,
-    courts: null, // not in the backend yet
+    courts: location.courtCount ?? null,
+    surface: location.surface ?? null,
     amenities: details?.amenities ? details.amenities.split(',').map((a) => a.trim()).filter(Boolean) : [],
     bookingUrl: details?.bookingUrl ?? null,
     contact: details?.contactInfo ?? null,
+    addedBy: location.createdById,
   };
 }
 
-function toMatch(activity) {
+export function toMatch(activity) {
   const start = new Date(activity.startTime);
   const people = activity.participants ?? [];
   const named = (status) => people.filter((p) => p.status === status).map((p) => p.user.name);
@@ -71,14 +76,23 @@ function toMatch(activity) {
     title: activity.title,
     sport: sportKey(activity.activityType),
     venueId: activity.locationId,
+    venueName: activity.location?.name,
     date: localDate(start),
     time: `${pad(start.getHours())}:${pad(start.getMinutes())}`,
     level: levelOf(activity.description),
-    spots: activity.maxParticipants ? activity.maxParticipants + 1 : 0, // + the host
+    spots: activity.maxParticipants == null ? null : activity.maxParticipants + 1,
     host: activity.organizer.name,
     hostId: activity.organizerId,
     joined: [activity.organizer.name, ...named('ACCEPTED')],
     pending: named('PENDING'),
+    participants: people.map((participant) => ({
+      id: participant.id,
+      userId: participant.userId,
+      name: participant.user.name,
+      status: participant.status,
+    })),
+    participantCount: 1 + (activity.acceptedParticipantCount ?? people.filter((participant) => participant.status === 'ACCEPTED').length),
+    userParticipationStatus: people.find((participant) => participant.userId === getSession())?.status ?? null,
     status: activity.status,
   };
 }
@@ -93,7 +107,13 @@ export async function syncFromApi() {
   const [locations, activities] = await Promise.all([api('/locations'), api('/activities')]);
   replaceTable('venues', locations.map((l) => toVenue(l, activities)));
   replaceTable('matches', activities.filter((a) => !['CANCELLED', 'REJECTED'].includes(a.status)).map(toMatch));
+  window.dispatchEvent(new Event('move-data-change'));
 }
+
+const refreshLocalSnapshot = () => {
+  syncFromApi().catch((error) => console.warn('MOVE API snapshot refresh:', error.message));
+  window.dispatchEvent(new Event('move-data-change'));
+};
 
 let activityTypes = null;
 async function activityTypeId(sport) {
@@ -117,12 +137,83 @@ export async function hostGame({ title, sport, venueId, date, time, level, spots
       maxParticipants: Number(spots) - 1, // the host is one of the players
     },
   });
-  await syncFromApi();
+  refreshLocalSnapshot();
 }
 
 export async function requestToJoin(matchId) {
   await api(`/activity-participants/${matchId}/join`, { method: 'POST' });
-  await syncFromApi();
+  refreshLocalSnapshot();
+}
+
+export async function updateParticipation(participationId, status) {
+  await api(`/activity-participants/${encodeURIComponent(participationId)}`, {
+    method: 'PATCH',
+    body: { status },
+  });
+  refreshLocalSnapshot();
+}
+
+export async function addVenue({ name, area, price, courts, amenities, bookingUrl, surface, lat, lng, sports }) {
+  const location = await api('/locations', {
+    method: 'POST',
+    body: {
+      name,
+      address: area,
+      latitude: Number(lat),
+      longitude: Number(lng),
+      sports,
+      courtCount: Number(courts),
+      surface,
+      bookingUrl,
+      rates: `₱${Number(price)}/hour`,
+      amenities,
+    },
+  });
+  refreshLocalSnapshot();
+  return location;
+}
+
+const profileToLocal = (profile) => ({
+  ...profile,
+  avatar: profile.profilePicture,
+  level: profile.skillLevel ?? 'Beginner',
+  sport: profile.sport ?? 'pickleball',
+  area: profile.area ?? '',
+  bio: profile.bio ?? '',
+  achievements: profile.achievements ?? [],
+});
+
+export async function getProfileFromApi() {
+  const profile = await api('/profile');
+  const local = db.users.get(profile.id);
+  if (local) db.users.update(profile.id, profileToLocal(profile));
+  else {
+    const rows = db.users.all();
+    localStorage.setItem('move_db_users', JSON.stringify([...rows, profileToLocal(profile)]));
+    window.dispatchEvent(new Event('move-db-change'));
+  }
+  return profileToLocal(profile);
+}
+
+export async function updateProfileOnApi(patch) {
+  const body = {};
+  if (patch.name !== undefined) body.name = patch.name;
+  if (patch.avatar !== undefined) body.profilePicture = patch.avatar;
+  if (patch.bio !== undefined) body.bio = patch.bio;
+  if (patch.level !== undefined) body.skillLevel = patch.level;
+  if (patch.area !== undefined) body.area = patch.area;
+  if (patch.sport !== undefined) body.sport = patch.sport;
+  if (patch.isPrivate !== undefined) body.isPrivate = patch.isPrivate;
+  if (patch.achievements !== undefined) body.achievements = patch.achievements;
+  const profile = await api('/profile', { method: 'PATCH', body });
+  const local = db.users.get(profile.id);
+  if (local) db.users.update(profile.id, profileToLocal(profile));
+  else {
+    const rows = db.users.all();
+    localStorage.setItem('move_db_users', JSON.stringify([...rows, profileToLocal(profile)]));
+    window.dispatchEvent(new Event('move-db-change'));
+  }
+  return profileToLocal(profile);
 }
 
 // ---- accounts ----
@@ -130,11 +221,13 @@ export async function requestToJoin(matchId) {
 // (avatar, sport, level, achievements) that the backend doesn't store yet.
 function startSession(user, token) {
   setToken(token);
+  const mapped = profileToLocal(user);
   const local = db.users.get(user.id);
-  if (local) db.users.update(user.id, { name: user.name, email: user.email, bio: user.bio });
+  if (local) db.users.update(user.id, mapped);
   else {
     const rows = db.users.all();
-    localStorage.setItem('move_db_users', JSON.stringify([...rows, { ...user, createdAt: new Date().toISOString() }]));
+    localStorage.setItem('move_db_users', JSON.stringify([...rows, { ...mapped, createdAt: new Date().toISOString() }]));
+    window.dispatchEvent(new Event('move-db-change'));
   }
   setSession(user.id);
 }

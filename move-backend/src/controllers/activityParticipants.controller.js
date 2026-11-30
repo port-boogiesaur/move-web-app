@@ -6,88 +6,59 @@ const joinActivity = async (req, res) => {
   try {
     const { activityId } = req.params;
     const userId = req.user.id;
-
-    const activity = await prisma.activity.findUnique({
-      where: { id: activityId },
-      include: {
-        participants: true,
-      },
-    });
-
-    if (!activity) {
-      return res.status(404).json({
-        message: "Activity not found",
+    const result = await prisma.$transaction(async (transaction) => {
+      const activity = await transaction.activity.findUnique({
+        where: { id: activityId },
+        select: { id: true, organizerId: true, status: true, maxParticipants: true, startTime: true },
       });
-    }
+      if (!activity) return { error: "not_found" };
+      if (activity.status !== "CONFIRMED") return { error: "not_open" };
+      if (activity.startTime <= new Date()) return { error: "started" };
+      if (activity.organizerId === userId) return { error: "organizer" };
+      const user = await transaction.user.findUnique({ where: { id: userId }, select: { id: true } });
+      if (!user) return { error: "user_not_found" };
 
-    if (activity.status !== "CONFIRMED") {
-      return res.status(400).json({
-        message: "This activity is not open for joining",
+      const existing = await transaction.activityParticipant.findUnique({
+        where: { activityId_userId: { activityId, userId } },
       });
-    }
+      if (existing) return { error: "duplicate" };
 
-    if (activity.organizerId === userId) {
-      return res.status(400).json({
-        message: "Organizer cannot join their own activity",
-      });
-    }
-
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-    });
-
-    if (!user) {
-      return res.status(404).json({
-        message: "User not found",
-      });
-    }
-
-    const existingParticipation =
-      await prisma.activityParticipant.findUnique({
-        where: {
-          activityId_userId: {
-            activityId,
-            userId,
-          },
-        },
-      });
-
-    if (existingParticipation) {
-      return res.status(400).json({
-        message: `You already have a ${existingParticipation.status.toLowerCase()} request for this activity`,
-      });
-    }
-
-    if (activity.maxParticipants) {
-      const acceptedCount = activity.participants.filter(
-        (participant) => participant.status === "ACCEPTED"
-      ).length;
-
-      if (acceptedCount >= activity.maxParticipants) {
-        return res.status(400).json({
-          message: "This activity is already full",
+      if (activity.maxParticipants) {
+        const acceptedCount = await transaction.activityParticipant.count({
+          where: { activityId, status: "ACCEPTED" },
         });
+        if (acceptedCount >= activity.maxParticipants) return { error: "full" };
       }
+
+      const participation = await transaction.activityParticipant.create({
+        data: { activityId, userId, status: "PENDING" },
+        include: { user: safeUser, activity: true },
+      });
+      return { participation };
+    }, { isolationLevel: "Serializable" });
+
+    const errors = {
+      not_found: [404, "Activity not found"],
+      not_open: [400, "This activity is not open for joining"],
+      organizer: [400, "Organizer cannot join their own activity"],
+      started: [400, "This activity has already started"],
+      user_not_found: [404, "User not found"],
+      duplicate: [409, "You already have a participation request for this activity"],
+      full: [400, "This activity is already full"],
+    };
+    if (result.error) {
+      const [statusCode, message] = errors[result.error];
+      return res.status(statusCode).json({ message });
     }
 
-    const participation =
-      await prisma.activityParticipant.create({
-        data: {
-          activityId,
-          userId,
-          status: "PENDING",
-        },
-        include: {
-          user: safeUser,
-          activity: true,
-        },
-      });
-
-    res.status(201).json({
-      message: "Join request submitted successfully",
-      participation,
-    });
+    res.status(201).json({ message: "Join request submitted successfully", participation: result.participation });
   } catch (error) {
+    if (error.code === "P2002") {
+      return res.status(409).json({ message: "You already have a participation request for this activity" });
+    }
+    if (error.code === "P2034") {
+      return res.status(409).json({ message: "Activity availability changed; refresh and try again" });
+    }
     console.error(error);
 
     res.status(500).json({
@@ -142,41 +113,38 @@ const updateParticipation = async (req, res) => {
         message: "This request has already been processed",
       });
     }
-
-    if (status === "ACCEPTED") {
-      const acceptedCount =
-        await prisma.activityParticipant.count({
-          where: {
-            activityId: participation.activityId,
-            status: "ACCEPTED",
-          },
-        });
-
-      if (
-        participation.activity.maxParticipants &&
-        acceptedCount >= participation.activity.maxParticipants
-      ) {
-        return res.status(400).json({
-          message: "This activity is already full",
-        });
-      }
+    if (participation.activity.status !== "CONFIRMED" || participation.activity.startTime <= new Date()) {
+      return res.status(400).json({ message: "This activity is no longer accepting participants" });
     }
 
-    const updatedParticipation =
-      await prisma.activityParticipant.update({
-        where: {
-          id: participationId,
-        },
-        data: {
-          status,
-          joinedAt:
-            status === "ACCEPTED" ? new Date() : null,
-        },
-        include: {
-          user: safeUser,
-          activity: true,
-        },
+    const updatedParticipation = await prisma.$transaction(async (transaction) => {
+      if (status === "ACCEPTED") {
+        const acceptedCount = await transaction.activityParticipant.count({
+          where: { activityId: participation.activityId, status: "ACCEPTED" },
+        });
+        if (participation.activity.maxParticipants &&
+          acceptedCount >= participation.activity.maxParticipants) {
+          return { error: "full" };
+        }
+      }
+
+      const result = await transaction.activityParticipant.updateMany({
+        where: { id: participationId, status: "PENDING" },
+        data: { status, joinedAt: status === "ACCEPTED" ? new Date() : null },
       });
+      if (!result.count) return { error: "processed" };
+      return transaction.activityParticipant.findUnique({
+        where: { id: participationId },
+        include: { user: safeUser, activity: true },
+      });
+    }, { isolationLevel: "Serializable" });
+
+    if (updatedParticipation?.error === "full") {
+      return res.status(400).json({ message: "This activity is already full" });
+    }
+    if (updatedParticipation?.error === "processed") {
+      return res.status(409).json({ message: "This request has already been processed" });
+    }
 
     res.json({
       message:
@@ -186,6 +154,9 @@ const updateParticipation = async (req, res) => {
       participation: updatedParticipation,
     });
   } catch (error) {
+    if (error.code === "P2034") {
+      return res.status(409).json({ message: "Activity capacity changed; refresh and try again" });
+    }
     console.error(error);
 
     res.status(500).json({
@@ -208,6 +179,9 @@ const getActivityParticipants = async (req, res) => {
       return res.status(404).json({
         message: "Activity not found",
       });
+    }
+    if (activity.organizerId !== req.user.id) {
+      return res.status(403).json({ message: "Only the activity organizer can view pending requests" });
     }
 
     const participants =

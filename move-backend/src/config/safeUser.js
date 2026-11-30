@@ -1,9 +1,8 @@
-// Fields that are safe to send to the browser. Never include passwordHash.
+// Public fields that are safe to send to the browser.
 const safeUser = {
   select: {
     id: true,
     name: true,
-    email: true,
     profilePicture: true,
     bio: true,
   },

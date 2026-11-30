@@ -103,6 +103,11 @@ const login = async (req, res) => {
         email: user.email,
         profilePicture: user.profilePicture,
         bio: user.bio,
+        skillLevel: user.skillLevel,
+        area: user.area,
+        sport: user.sport,
+        isPrivate: user.isPrivate,
+        achievements: user.achievements,
       },
     });
   } catch (error) {

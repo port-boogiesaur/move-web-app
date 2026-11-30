@@ -1,0 +1,226 @@
+const { after, before, test } = require("node:test");
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const app = require("../src/app");
+const prisma = require("../src/config/prisma");
+
+const suffix = randomUUID();
+const emailFor = (role) => `move-integration-${role}-${suffix}@example.test`;
+const users = {};
+let server;
+let baseUrl;
+let activityType;
+let location;
+let activityId;
+let tournamentId;
+let createdLocationId;
+
+const request = (path, { method = "GET", token, body } = {}) => fetch(`${baseUrl}/api${path}`, {
+  method,
+  headers: {
+    ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  },
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+
+const createAccount = async (role) => {
+  const email = emailFor(role);
+  const register = await request("/auth/register", {
+    method: "POST",
+    body: { name: `Integration ${role}`, email, password: "TestPass123!" },
+  });
+  assert.equal(register.status, 201);
+  const login = await request("/auth/login", {
+    method: "POST",
+    body: { email, password: "TestPass123!" },
+  });
+  assert.equal(login.status, 200);
+  users[role] = (await login.json()).token;
+};
+
+before(async () => {
+  server = app.listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  activityType = await prisma.activityType.create({ data: { name: `IT${suffix.slice(0, 8)}` } });
+  location = await prisma.location.create({
+    data: {
+      name: `Integration Venue ${suffix}`,
+      address: "Cebu City",
+      latitude: 10.3157,
+      longitude: 123.8854,
+      type: "FACILITY",
+      sports: [activityType.name.toLowerCase()],
+    },
+  });
+});
+
+after(async () => {
+  if (activityId) await prisma.activity.deleteMany({ where: { id: activityId } });
+  if (tournamentId) await prisma.tournament.deleteMany({ where: { id: tournamentId } });
+  await prisma.user.deleteMany({ where: { email: { in: Object.keys(users).map(emailFor) } } });
+  if (createdLocationId) await prisma.location.deleteMany({ where: { id: createdLocationId } });
+  if (location) await prisma.location.deleteMany({ where: { id: location.id } });
+  if (activityType) await prisma.activityType.deleteMany({ where: { id: activityType.id } });
+  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  await prisma.$disconnect();
+});
+
+test("shared database features survive refresh and enforce ownership", async () => {
+  await createAccount("host");
+  await createAccount("player");
+  await createAccount("other");
+
+  const profileUpdate = await request("/profile", {
+    method: "PATCH",
+    token: users.player,
+    body: { name: "Player Updated", skillLevel: "Intermediate", area: "Talisay", sport: "pickleball", isPrivate: true },
+  });
+  assert.equal(profileUpdate.status, 200);
+  const profile = await (await request("/profile", { token: users.player })).json();
+  assert.equal(profile.name, "Player Updated");
+  assert.equal(profile.skillLevel, "Intermediate");
+  assert.equal(profile.area, "Talisay");
+  assert.equal(profile.isPrivate, true);
+
+  const createActivity = await request("/activities", {
+    method: "POST",
+    token: users.host,
+    body: {
+      activityTypeId: activityType.id,
+      locationId: location.id,
+      title: "Integration Open Play",
+      description: "Skill level: Any",
+      date: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      startTime: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      maxParticipants: 2,
+    },
+  });
+  assert.equal(createActivity.status, 201);
+  const created = await createActivity.json();
+  activityId = created.activity.id;
+  assert.equal(created.activity.organizerId, (await prisma.user.findUnique({ where: { email: emailFor("host") } })).id);
+  assert.equal(created.activity.status, "CONFIRMED");
+
+  const hostJoin = await request(`/activity-participants/${activityId}/join`, { method: "POST", token: users.host });
+  assert.equal(hostJoin.status, 400);
+  const firstJoin = await request(`/activity-participants/${activityId}/join`, { method: "POST", token: users.player });
+  assert.equal(firstJoin.status, 201);
+  const participation = (await firstJoin.json()).participation;
+  const duplicateJoin = await request(`/activity-participants/${activityId}/join`, { method: "POST", token: users.player });
+  assert.equal(duplicateJoin.status, 409);
+
+  const hostFeed = await (await request("/activities", { token: users.host })).json();
+  const listed = hostFeed.find((row) => row.id === activityId);
+  assert.equal(listed.status, "CONFIRMED");
+  assert.equal(listed.participants.some((row) => row.status === "PENDING"), true);
+
+  const accept = await request(`/activity-participants/${participation.id}`, {
+    method: "PATCH",
+    token: users.host,
+    body: { status: "ACCEPTED" },
+  });
+  assert.equal(accept.status, 200);
+  const playerFeed = await (await request("/activities", { token: users.player })).json();
+  assert.equal(playerFeed.find((row) => row.id === activityId).participants[0].status, "ACCEPTED");
+  const publicActivityResponse = await request(`/activities/${activityId}`);
+  assert.equal(publicActivityResponse.status, 200);
+  const publicActivity = await publicActivityResponse.json();
+  assert.equal(publicActivity.acceptedParticipantCount, 1, JSON.stringify(publicActivity));
+  assert.equal(publicActivity.participants.some((row) => row.userId === participation.userId), false);
+
+  const deniedDecision = await request(`/activity-participants/${participation.id}`, {
+    method: "PATCH",
+    token: users.other,
+    body: { status: "DECLINED" },
+  });
+  assert.equal(deniedDecision.status, 403);
+  const pendingForDecline = await request(`/activity-participants/${activityId}/join`, {
+    method: "POST",
+    token: users.other,
+  });
+  assert.equal(pendingForDecline.status, 201);
+  const rejectedParticipation = (await pendingForDecline.json()).participation;
+  const decline = await request(`/activity-participants/${rejectedParticipation.id}`, {
+    method: "PATCH",
+    token: users.host,
+    body: { status: "DECLINED" },
+  });
+  assert.equal(decline.status, 200);
+  assert.equal((await prisma.activityParticipant.findUnique({ where: { id: rejectedParticipation.id } })).status, "DECLINED");
+
+  const groupMessage = await request(`/activities/${activityId}/messages`, {
+    method: "POST",
+    token: users.player,
+    body: { content: "See you at the court" },
+  });
+  assert.equal(groupMessage.status, 201);
+  const roomMessages = await (await request(`/activities/${activityId}/messages`, { token: users.host })).json();
+  assert.equal(roomMessages.length, 1);
+  assert.equal(roomMessages[0].content, "See you at the court");
+  const outsiderRoom = await request(`/activities/${activityId}/messages`, { token: users.other });
+  assert.equal(outsiderRoom.status, 404);
+
+  const venueCreate = await request("/locations", {
+    method: "POST",
+    token: users.host,
+    body: {
+      name: `User Venue ${suffix}`,
+      address: "Minglanilla",
+      latitude: 10.24,
+      longitude: 123.79,
+      sports: ["pickleball"],
+      courtCount: 2,
+      bookingUrl: "https://example.test/book",
+      rates: "₱300/hour",
+      amenities: "Lighting",
+    },
+  });
+  assert.equal(venueCreate.status, 201);
+  const savedVenue = await venueCreate.json();
+  createdLocationId = savedVenue.id;
+  assert.equal(savedVenue.createdById, (await prisma.user.findUnique({ where: { email: emailFor("host") } })).id);
+
+  const review = await request(`/locations/${location.id}/reviews`, {
+    method: "PUT",
+    token: users.player,
+    body: { rating: 5, text: "Great", surface: "Hard court (acrylic)", photos: [] },
+  });
+  assert.equal(review.status, 200);
+  const otherReview = await request(`/locations/${location.id}/reviews`);
+  assert.equal((await otherReview.json()).length, 1);
+
+  assert.equal((await request(`/favorites/${location.id}`, { method: "POST", token: users.player })).status, 204);
+  const favorites = await (await request("/favorites", { token: users.player })).json();
+  assert.equal(favorites.some((favorite) => favorite.locationId === location.id), true);
+
+  const tournament = await request("/tournaments", {
+    method: "POST",
+    token: users.host,
+    body: {
+      name: "Integration Tournament",
+      activityTypeId: activityType.id,
+      locationId: location.id,
+      date: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      entryFee: 100,
+      slots: 2,
+    },
+  });
+  assert.equal(tournament.status, 201);
+  tournamentId = (await tournament.json()).id;
+  assert.equal((await request(`/tournaments/${tournamentId}/registrations`, { method: "POST", token: users.player })).status, 201);
+  assert.equal((await request(`/tournaments/${tournamentId}/registrations`, { method: "POST", token: users.player })).status, 409);
+  assert.equal((await request(`/tournaments/${tournamentId}/registrations`, { method: "POST", token: users.other })).status, 201);
+  assert.equal((await request(`/tournaments/${tournamentId}/registrations`, { method: "POST", token: users.host })).status, 409);
+
+  const play = await request("/plays", {
+    method: "POST",
+    token: users.player,
+    body: { sport: activityType.name, date: new Date().toISOString().slice(0, 10) },
+  });
+  assert.equal(play.status, 201);
+  const plays = await (await request("/plays", { token: users.player })).json();
+  assert.equal(plays.some((row) => row.sport === activityType.name.toLowerCase()), true);
+});

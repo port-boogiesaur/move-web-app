@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { db, getSession } from '../data/db';
+import { useState } from 'react';
+import { addVenue } from '../data/api';
 import { checkCourtAchievements } from '../data/achievements';
 import { SPORTS } from '../data/seed';
 import { SURFACES } from '../data/reviews';
@@ -11,6 +11,8 @@ export default function AddCourt() {
   const [form, setForm] = useState({ name: '', area: '', price: 300, courts: 2, amenities: '', bookingUrl: '', surface: '', lat: 10.3157, lng: 123.8854 });
   const [sports, setSports] = useState(['pickleball']);
   const [geoError, setGeoError] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const toggle = (key) => setSports((s) => (s.includes(key) ? s.filter((x) => x !== key) : [...s, key]));
 
@@ -23,24 +25,26 @@ export default function AddCourt() {
     );
   };
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    db.venues.insert({
-      name: form.name.trim(),
-      area: form.area.trim(),
-      sports,
-      price: Number(form.price),
-      courts: Number(form.courts),
-      distanceKm: 5,
-      amenities: form.amenities.split(',').map((a) => a.trim()).filter(Boolean),
-      bookingUrl: form.bookingUrl.trim(),
-      surface: form.surface || null,
-      lat: Number(form.lat),
-      lng: Number(form.lng),
-      addedBy: getSession(),
-    });
-    checkCourtAchievements();
-    navigate('/map');
+    setError('');
+    setSaving(true);
+    try {
+      await addVenue({
+        ...form,
+        name: form.name.trim(),
+        area: form.area.trim(),
+        amenities: form.amenities.split(',').map((amenity) => amenity.trim()).filter(Boolean).join(', '),
+        bookingUrl: form.bookingUrl.trim(),
+        sports,
+      });
+      await checkCourtAchievements();
+      navigate('/map');
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -84,7 +88,8 @@ export default function AddCourt() {
             <Btn type="button" variant="soft" onClick={useMyLocation}>Use my location for the pin</Btn>
             {geoError && <span role="alert" className="text-sm font-semibold text-[#ba1a1a]">{geoError}</span>}
           </div>
-          <div className="md:col-span-2"><Btn type="submit" disabled={!sports.length}>Add court</Btn></div>
+          {error && <p role="alert" className="text-sm font-semibold text-[#ba1a1a] md:col-span-2">{error}</p>}
+          <div className="md:col-span-2"><Btn type="submit" disabled={!sports.length || saving}>{saving ? 'Saving…' : 'Add court'}</Btn></div>
         </form>
       </Card>
     </Page>

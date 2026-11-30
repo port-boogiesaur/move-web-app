@@ -1,7 +1,8 @@
-// Achievement system. Unlocks are saved on the logged-in user (db.users) so they survive refreshes.
+// Achievement unlocks are saved on the logged-in user and synced to the server.
 // Characters are ORIGINAL chibi pickleball players (see components/Chibi.jsx), not real people.
 import { IoLocation, IoMap, IoBusiness, IoRibbon, IoTrophy, IoPeople, IoChatbubbles, IoStar, IoHeart, IoTennisball, IoFlame, IoRocket } from 'react-icons/io5';
-import { db, getSession, getUser, saveProfile } from './db';
+import { getSession, getUser } from './db';
+import { api, getToken, updateProfileOnApi } from './api';
 
 export const CHARACTERS = {
   penny: { name: 'Penny Dink', skin: '#f6d2b0', hair: '#3b2a20', hairStyle: 'ponytail', shirt: '#00855d', accent: '#ffb95f', item: 'paddle', itemColor: '#ff6b6b', band: true, tag: 'Pickleball Pro' },
@@ -31,25 +32,38 @@ export const ACHIEVEMENTS = [
 export const achievementOf = (id) => ACHIEVEMENTS.find((a) => a.id === id);
 export const getUnlocked = () => getUser()?.achievements ?? [];
 
-function unlock(id) {
+async function unlock(id) {
   const have = getUnlocked();
-  if (have.includes(id) || !getSession()) return;
-  saveProfile({ achievements: [...have, id] });
-  window.dispatchEvent(new CustomEvent('move-achievement', { detail: id }));
+  if (have.includes(id) || !getSession() || !getToken()) return;
+  try {
+    await updateProfileOnApi({ achievements: [...have, id] });
+    window.dispatchEvent(new CustomEvent('move-achievement', { detail: id }));
+  } catch (error) {
+    console.error('Failed to save achievement:', error);
+  }
 }
 
-// Call after a court is saved (the court must already have addedBy set).
-export function checkCourtAchievements() {
+export async function checkCourtAchievements() {
   const me = getSession();
-  const n = db.venues.where((v) => v.addedBy === me).length;
-  [[1, 'court_1'], [3, 'court_3'], [5, 'court_5'], [10, 'court_10']].forEach(([need, id]) => n >= need && unlock(id));
+  if (!me || !getToken()) return;
+  try {
+    const venues = await api('/locations');
+    const count = venues.filter((venue) => venue.createdById === me).length;
+    for (const [need, id] of [[1, 'court_1'], [3, 'court_3'], [5, 'court_5'], [10, 'court_10']]) {
+      if (count >= need) await unlock(id);
+    }
+  } catch (error) {
+    console.error('Failed to check court achievements:', error);
+  }
 }
 export const checkTourneyAchievement = () => unlock('tourney_1');
 export const checkPlayerAchievement = () => unlock('player_1');
 export const checkChatAchievement = () => unlock('chat_1');
 export const checkReviewAchievement = () => unlock('review_1');
 export const checkFavoriteAchievement = () => unlock('fav_1');
-export function checkPlayAchievements({ total, streak }) {
-  if (total >= 1) unlock('play_1');
-  [[2, 'streak_2'], [4, 'streak_4'], [8, 'streak_8']].forEach(([need, id]) => streak >= need && unlock(id));
+export async function checkPlayAchievements({ total, streak }) {
+  if (total >= 1) await unlock('play_1');
+  for (const [need, id] of [[2, 'streak_2'], [4, 'streak_4'], [8, 'streak_8']]) {
+    if (streak >= need) await unlock(id);
+  }
 }

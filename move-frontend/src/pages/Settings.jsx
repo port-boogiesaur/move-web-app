@@ -1,4 +1,6 @@
-import { useSettings, saveSettings, useProfile, saveProfile, resetDb } from '../data/db';
+import { useState } from 'react';
+import { useSettings, saveSettings, useProfile, resetDb } from '../data/db';
+import { updateProfileOnApi } from '../data/api';
 import { Page, Card, Btn, Field, inputCls } from '../components/ui';
 
 const CITIES = ['Cebu City', 'Mandaue', 'Lapu-Lapu', 'Talisay', 'Minglanilla'];
@@ -18,6 +20,15 @@ function Toggle({ label, hint, checked, onChange }) {
 export default function Settings() {
   const s = useSettings();
   const profile = useProfile();
+  const [error, setError] = useState('');
+  const setPrivate = async (value) => {
+    setError('');
+    try {
+      await updateProfileOnApi({ isPrivate: value });
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
 
   return (
     <Page title="Settings" subtitle="Changes save automatically">
@@ -57,13 +68,14 @@ export default function Settings() {
             label="Private profile"
             hint={profile.isPrivate ? 'Only friends can see the games you join' : 'Anyone can see the games you join'}
             checked={!!profile.isPrivate}
-            onChange={(v) => saveProfile({ isPrivate: v })}
+            onChange={setPrivate}
           />
         </Card>
 
         <Card className="md:col-span-2">
           <h2 className="mb-1 font-bold">Your data</h2>
-          <p className="mb-3 text-sm text-[#565e74]">Everything is stored in this browser. Resetting brings back the sample venues, games and tournaments and clears your bookings. Your account stays.</p>
+          <p className="mb-3 text-sm text-[#565e74]">Your account, venues, games, reviews, favorites and tournaments are stored on MOVE. Location, display and notification preferences stay in this browser. Resetting clears local preferences and demo-only data; it does not delete shared account data.</p>
+          {error && <p role="alert" className="mb-3 text-sm font-semibold text-[#ba1a1a]">{error}</p>}
           <div className="flex flex-wrap gap-2">
             <Btn to="/profile" variant="soft">Edit profile</Btn>
             <Btn variant="danger" onClick={() => { if (window.confirm('Reset all data?')) resetDb(); }}>Reset all data</Btn>
