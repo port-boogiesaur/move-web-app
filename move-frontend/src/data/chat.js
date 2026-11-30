@@ -6,6 +6,7 @@ import { checkChatAchievement } from './achievements';
 import { useRoomUnread } from './rooms';
 
 const CHAT_CHANGE = 'move-chat-change';
+const MESSAGE_REFRESH_MS = 1500;
 const notifyChatChange = (conversationId) => window.dispatchEvent(new CustomEvent(CHAT_CHANGE, {
   detail: { conversationId },
 }));
@@ -122,15 +123,20 @@ export function useMessages(conversationId) {
 
   useEffect(() => {
     let active = true;
-    const load = async () => {
+    let requestInFlight = false;
+    const load = async (initialLoad = false) => {
       if (!conversationId || !getToken()) {
-        setMessages([]);
-        setLoading(false);
-        setError('');
+        if (active) {
+          setMessages([]);
+          setLoading(false);
+          setError('');
+        }
         return;
       }
 
-      setLoading(true);
+      if (requestInFlight) return;
+      requestInFlight = true;
+      if (initialLoad) setLoading(true);
       try {
         const rows = await api(`/conversations/${encodeURIComponent(conversationId)}/messages`);
         if (active) {
@@ -140,19 +146,24 @@ export function useMessages(conversationId) {
       } catch (loadError) {
         if (active) setError(loadError.message);
       } finally {
-        if (active) setLoading(false);
+        requestInFlight = false;
+        if (active && initialLoad) setLoading(false);
       }
     };
 
-    load();
+    load(true);
     const refresh = (event) => {
       const changedId = event.detail?.conversationId;
       if (!changedId || changedId === conversationId) load();
     };
     window.addEventListener(CHAT_CHANGE, refresh);
+    const interval = conversationId && getToken()
+      ? window.setInterval(() => load(), MESSAGE_REFRESH_MS)
+      : null;
     return () => {
       active = false;
       window.removeEventListener(CHAT_CHANGE, refresh);
+      if (interval) window.clearInterval(interval);
     };
   }, [conversationId, user?.id]);
 
