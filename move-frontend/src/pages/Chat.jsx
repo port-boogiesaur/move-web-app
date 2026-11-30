@@ -11,7 +11,7 @@ import { Avatar, Btn, fmtDate, fmtTime, SportIcon } from '../components/ui';
 const clock = (iso) => new Date(iso).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
 
 // Shared conversation view for direct chats and game rooms.
-function ThreadView({ header, messages, typing, typingLabel, onSend, showAuthor, note, emptyText, loading, error }) {
+function ThreadView({ header, messages, typing, typingLabel, onSend, showAuthor, renderAuthor, note, emptyText, loading, error }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
@@ -48,7 +48,11 @@ function ThreadView({ header, messages, typing, typingLabel, onSend, showAuthor,
         {messages.map((m) => (
           <div key={m.id} className={`flex ${m.from === 'me' ? 'justify-end' : 'justify-start'}`}>
             <div className={`max-w-[80%] rounded-2xl px-3.5 py-2 text-sm shadow-sm ${m.from === 'me' ? 'rounded-br-md bg-gradient-to-b from-[#00855d] to-[#006948] text-white' : 'rounded-bl-md bg-white text-[#0b1c30]'}`}>
-              {showAuthor && m.from !== 'me' && <p className="mb-0.5 text-xs font-bold text-[#006948]">{m.author}</p>}
+              {showAuthor && m.from !== 'me' && (
+                renderAuthor
+                  ? renderAuthor(m)
+                  : <p className="mb-0.5 text-xs font-bold text-[#006948]">{m.author}</p>
+              )}
               <p className="whitespace-pre-wrap break-words">{m.text}</p>
               <p className={`mt-0.5 text-right text-[10px] ${m.from === 'me' ? 'text-white/70' : 'text-[#6d7a72]'}`}>{clock(m.createdAt)}</p>
             </div>
@@ -213,6 +217,107 @@ function RoomMembers({ members, currentUserId }) {
   );
 }
 
+function RoomSenderActions({ user, children }) {
+  const { statusOf, loading: socialLoading } = useSocial();
+  const [activeSender, setActiveSender] = useState(null);
+  const [sendingId, setSendingId] = useState('');
+  const [sentIds, setSentIds] = useState(() => new Set());
+  const [requestError, setRequestError] = useState('');
+  const triggerRefs = useRef(new Map());
+  const popoverRef = useRef(null);
+
+  useEffect(() => {
+    if (!activeSender) return undefined;
+    const closeOnOutside = (event) => {
+      if (popoverRef.current?.contains(event.target) ||
+        triggerRefs.current.get(activeSender.messageId)?.contains(event.target)) return;
+      setActiveSender(null);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setActiveSender(null);
+    };
+    document.addEventListener('pointerdown', closeOnOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [activeSender]);
+
+  const friendState = (senderId) => {
+    const status = statusOf(senderId);
+    if (status === 'friends') return 'friends';
+    if (sentIds.has(senderId) || status === 'sent' || status === 'incoming') return 'pending';
+    return 'none';
+  };
+
+  const addFriend = async (senderId) => {
+    if (socialLoading || senderId === user?.id || sendingId === senderId || friendState(senderId) !== 'none') return;
+    setSendingId(senderId);
+    setRequestError('');
+    try {
+      await sendRequest(senderId);
+      setSentIds((current) => new Set(current).add(senderId));
+    } catch (error) {
+      setRequestError(error.message);
+    } finally {
+      setSendingId('');
+    }
+  };
+
+  const renderMessageAuthor = (message) => {
+    if (!message.senderId || message.senderId === user?.id) {
+      return <p className="mb-0.5 text-xs font-bold text-[#006948]">{message.author}</p>;
+    }
+    const state = friendState(message.senderId);
+    const isOpen = activeSender?.messageId === message.id;
+    return (
+      <div className="relative mb-0.5">
+        <button
+          ref={(element) => {
+            if (element) triggerRefs.current.set(message.id, element);
+            else triggerRefs.current.delete(message.id);
+          }}
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={isOpen}
+          onClick={() => {
+            if (isOpen) setActiveSender(null);
+            else {
+              setRequestError('');
+              setActiveSender({ messageId: message.id });
+            }
+          }}
+          className="text-xs font-bold text-[#006948] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948]"
+        >
+          {message.author}
+        </button>
+        {isOpen && (
+          <div ref={popoverRef} role="dialog" aria-label={`Friend options for ${message.author}`} className="absolute left-0 top-full z-30 mt-1 min-w-36 rounded-xl border border-[#e5eeff] bg-white p-2 text-left text-xs font-semibold text-[#0b1c30] shadow-lg">
+            {state === 'friends' ? (
+              <span className="block rounded-lg px-3 py-2 text-center text-[#006948]">Friends</span>
+            ) : state === 'pending' ? (
+              <span className="block rounded-lg px-3 py-2 text-center text-[#565e74]">Request Sent</span>
+            ) : (
+              <button
+                type="button"
+                disabled={socialLoading || sendingId === message.senderId}
+                onClick={() => addFriend(message.senderId)}
+                className="w-full rounded-lg px-3 py-2 text-left text-[#006948] hover:bg-[#eff4ff] disabled:opacity-60"
+              >
+                {socialLoading ? 'Checking…' : sendingId === message.senderId ? 'Sending…' : '+ Add Friend'}
+              </button>
+            )}
+            {requestError && <p role="alert" className="mt-1 max-w-48 px-2 text-center text-[11px] text-[#ba1a1a]">{requestError}</p>}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return children(renderMessageAuthor);
+}
+
 function RoomThread({ matchId }) {
   const user = useUser();
   const { activities } = useActivities();
@@ -240,25 +345,30 @@ function RoomThread({ matchId }) {
     member.id && list.findIndex((other) => other.id === member.id) === index
   ));
   return (
-    <ThreadView
-      header={<>
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#85f8c4] text-[#002114]"><SportIcon sport={match.sport} size={20} /></span>
-        <div className="min-w-0">
-          <p className="truncate font-bold leading-tight">{match.title}</p>
-          <p className="truncate text-xs text-[#565e74]">{fmtDate(match.date)}, {fmtTime(match.time)} · {match.joined.length} players</p>
-        </div>
-      </>}
-      messages={messages} typing={false} showAuthor
-      onSend={(t) => sendRoomMessage(matchId, t)}
-      note={(
-        <div className="space-y-1">
-          <p>In this room:</p>
-          <RoomMembers members={members} currentUserId={user?.id} />
-          <p>Only the host and accepted players can message.</p>
-        </div>
+    <RoomSenderActions user={user}>
+      {(renderAuthor) => (
+        <ThreadView
+          header={<>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#85f8c4] text-[#002114]"><SportIcon sport={match.sport} size={20} /></span>
+            <div className="min-w-0">
+              <p className="truncate font-bold leading-tight">{match.title}</p>
+              <p className="truncate text-xs text-[#565e74]">{fmtDate(match.date)}, {fmtTime(match.time)} · {match.joined.length} players</p>
+            </div>
+          </>}
+          messages={messages} typing={false} showAuthor
+          renderAuthor={renderAuthor}
+          onSend={(t) => sendRoomMessage(matchId, t)}
+          note={(
+            <div className="space-y-1">
+              <p>In this room:</p>
+              <RoomMembers members={members} currentUserId={user?.id} />
+              <p>Only the host and accepted players can message.</p>
+            </div>
+          )}
+          emptyText="No messages yet. Say hi to the group."
+        />
       )}
-      emptyText="No messages yet. Say hi to the group."
-    />
+    </RoomSenderActions>
   );
 }
 
