@@ -5,6 +5,7 @@ import { useUser } from '../data/db';
 import { useActivities } from '../data/activities';
 import { useThreads, useConversationWith, useMessages, sendMessage, markRead, useDirectUnread } from '../data/chat';
 import { useRooms, useRoomMessages, sendRoomMessage, useRoomUnread } from '../data/rooms';
+import { useSocial, sendRequest } from '../data/social';
 import { Avatar, Btn, fmtDate, fmtTime, SportIcon } from '../components/ui';
 
 const clock = (iso) => new Date(iso).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
@@ -38,7 +39,9 @@ function ThreadView({ header, messages, typing, typingLabel, onSend, showAuthor,
         {header}
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-[#f8f9ff] px-3 py-4 md:px-4">
-        <p className="mx-auto mb-2 max-w-xs rounded-full bg-[#e5eeff] px-3 py-1 text-center text-[11px] font-semibold text-[#565e74]">{note}</p>
+        {typeof note === 'string'
+          ? <p className="mx-auto mb-2 max-w-xs rounded-full bg-[#e5eeff] px-3 py-1 text-center text-[11px] font-semibold text-[#565e74]">{note}</p>
+          : note && <div className="mx-auto mb-2 max-w-xs rounded-full bg-[#e5eeff] px-3 py-1 text-center text-[11px] font-semibold text-[#565e74]">{note}</div>}
         {(error || sendError) && <p role="alert" className="mx-auto max-w-lg rounded-xl bg-[#ffdad6] px-3 py-2 text-center text-sm font-semibold text-[#93000a]">{error || sendError}</p>}
         {loading && messages.length === 0 && <p className="py-10 text-center text-sm text-[#565e74]">Loading messages…</p>}
         {!loading && messages.length === 0 && <p className="py-10 text-center text-sm text-[#565e74]">{emptyText}</p>}
@@ -104,6 +107,112 @@ function DirectThread({ playerId }) {
   );
 }
 
+function RoomMembers({ members, currentUserId }) {
+  const { statusOf, loading: socialLoading } = useSocial();
+  const [activeMemberId, setActiveMemberId] = useState(null);
+  const [sendingId, setSendingId] = useState('');
+  const [sentIds, setSentIds] = useState(() => new Set());
+  const [error, setError] = useState('');
+  const triggerRefs = useRef(new Map());
+  const popoverRef = useRef(null);
+
+  useEffect(() => {
+    if (!activeMemberId) return undefined;
+    const closeOnOutside = (event) => {
+      if (popoverRef.current?.contains(event.target) ||
+        triggerRefs.current.get(activeMemberId)?.contains(event.target)) return;
+      setActiveMemberId(null);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setActiveMemberId(null);
+    };
+    document.addEventListener('pointerdown', closeOnOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [activeMemberId]);
+
+  const friendState = (memberId) => {
+    const status = statusOf(memberId);
+    if (status === 'friends') return 'friends';
+    if (sentIds.has(memberId) || status === 'sent' || status === 'incoming') return 'pending';
+    return 'none';
+  };
+
+  const addFriend = async (memberId) => {
+    if (socialLoading || memberId === currentUserId || sendingId === memberId || friendState(memberId) !== 'none') return;
+    setSendingId(memberId);
+    setError('');
+    try {
+      await sendRequest(memberId);
+      setSentIds((current) => new Set(current).add(memberId));
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSendingId('');
+    }
+  };
+
+  return (
+    <div className="mx-auto w-fit max-w-full">
+      <div className="flex flex-wrap justify-center gap-1.5">
+        {members.map((member) => {
+          if (!member.id || member.id === currentUserId) {
+            return (
+              <span key={member.id || member.name} className="inline-flex items-center gap-1 rounded-full bg-white/70 px-2 py-1">
+                <Avatar name={member.name} size={24} />
+                <span>{member.name}</span>
+              </span>
+            );
+          }
+
+          const state = friendState(member.id);
+          const isOpen = activeMemberId === member.id;
+          return (
+            <div key={member.id} className="relative">
+              <button
+                ref={(element) => {
+                  if (element) triggerRefs.current.set(member.id, element);
+                  else triggerRefs.current.delete(member.id);
+                }}
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={isOpen}
+                onClick={() => setActiveMemberId(isOpen ? null : member.id)}
+                className="inline-flex min-h-9 items-center gap-1 rounded-full bg-white/70 px-2 py-1 text-left transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948]"
+              >
+                <Avatar name={member.name} size={24} />
+                <span>{member.name}</span>
+              </button>
+              {isOpen && (
+                <div ref={popoverRef} role="dialog" aria-label={`Friend options for ${member.name}`} className="absolute left-0 top-full z-30 mt-1 min-w-36 rounded-xl border border-[#e5eeff] bg-white p-2 text-left text-xs font-semibold text-[#0b1c30] shadow-lg">
+                  {state === 'friends' ? (
+                    <span className="block rounded-lg px-3 py-2 text-center text-[#006948]">Friends</span>
+                  ) : state === 'pending' ? (
+                    <span className="block rounded-lg px-3 py-2 text-center text-[#565e74]">Request Sent</span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={socialLoading || sendingId === member.id}
+                      onClick={() => addFriend(member.id)}
+                      className="w-full rounded-lg px-3 py-2 text-left text-[#006948] hover:bg-[#eff4ff] disabled:opacity-60"
+                    >
+                      {socialLoading ? 'Checking…' : sendingId === member.id ? 'Sending…' : '+ Add Friend'}
+                    </button>
+                  )}
+                  {error && <p role="alert" className="mt-1 max-w-48 px-2 text-center text-[11px] text-[#ba1a1a]">{error}</p>}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function RoomThread({ matchId }) {
   const user = useUser();
   const { activities } = useActivities();
@@ -122,6 +231,14 @@ function RoomThread({ matchId }) {
       </div>
     );
   }
+  const members = [
+    { id: match.hostId, name: match.host },
+    ...match.participants
+      .filter((participant) => participant.status === 'ACCEPTED')
+      .map((participant) => ({ id: participant.userId, name: participant.name })),
+  ].filter((member, index, list) => (
+    member.id && list.findIndex((other) => other.id === member.id) === index
+  ));
   return (
     <ThreadView
       header={<>
@@ -133,7 +250,13 @@ function RoomThread({ matchId }) {
       </>}
       messages={messages} typing={false} showAuthor
       onSend={(t) => sendRoomMessage(matchId, t)}
-      note={`In this room: ${match.joined.join(', ')}. Only the host and accepted players can message.`}
+      note={(
+        <div className="space-y-1">
+          <p>In this room:</p>
+          <RoomMembers members={members} currentUserId={user?.id} />
+          <p>Only the host and accepted players can message.</p>
+        </div>
+      )}
       emptyText="No messages yet. Say hi to the group."
     />
   );
