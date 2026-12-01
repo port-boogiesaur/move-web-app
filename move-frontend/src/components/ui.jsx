@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { IoChevronBack, IoPeople, IoGridOutline } from 'react-icons/io5';
 import SportIcon from './SportIcon';
 import FavButton from './FavButton';
+import ListingImage from './ListingImage';
 import { RatingBadge } from './Stars';
 export { SportIcon };
 import { SPORTS } from '../data/seed';
@@ -135,6 +136,7 @@ export function VenueCard({ venue, selected, onSelect }) {
   const { unit } = useSettings();
   return (
     <Card className={`w-full min-w-0 transition ${selected ? 'ring-2 ring-[#006948]' : ''}`}>
+      {venue.image && <ListingImage image={venue.image} alt={`${venue.name} photo`} className="mb-3 h-32 w-full rounded-xl object-cover" />}
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between" onClick={onSelect} role={onSelect ? 'button' : undefined}>
         <div className="min-w-0 flex-1">
           <h3 className="break-words font-bold">{venue.name}</h3>

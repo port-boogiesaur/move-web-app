@@ -5,6 +5,11 @@ import { db, getSession, setSession } from './db';
 
 const BASE = (import.meta.env.VITE_API_URL ?? 'http://localhost:5000/api').replace(/\/$/, '');
 const TOKEN_KEY = 'move_db_token';
+const listingImageUrl = (image) => (
+  typeof image === 'string' && (image.startsWith('/locations/') || image.startsWith('/activities/'))
+    ? `${BASE}${image}`
+    : image
+);
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
 export function setToken(token) {
@@ -48,8 +53,12 @@ const parseCoordinate = (value, min, max) => {
 // The backend has no skill level column yet, so it rides in the description.
 const LEVEL_PREFIX = 'Skill level: ';
 const levelOf = (description) => (description?.startsWith(LEVEL_PREFIX) ? description.slice(LEVEL_PREFIX.length).split('\n')[0] : 'Any');
+const descriptionOf = (description) => {
+  if (!description?.startsWith(LEVEL_PREFIX)) return description ?? '';
+  return description.includes('\n') ? description.slice(description.indexOf('\n') + 1) : '';
+};
 
-function toVenue(location, activities) {
+export function toVenue(location, activities) {
   const details = location.facilityDetails;
   const sports = location.sports?.length
     ? location.sports
@@ -70,8 +79,16 @@ function toVenue(location, activities) {
     bookingUrl: details?.bookingUrl ?? null,
     contact: details?.contactInfo ?? null,
     addedBy: location.createdById,
+    image: listingImageUrl(location.image) ?? null,
   };
 }
+
+const listingImagePayload = (image) => (
+  typeof image === 'string' &&
+  (image.startsWith(`${BASE}/locations/`) || image.startsWith(`${BASE}/activities/`))
+    ? undefined
+    : image ?? null
+);
 
 export function toMatch(activity) {
   const start = new Date(activity.startTime);
@@ -86,6 +103,8 @@ export function toMatch(activity) {
     date: localDate(start),
     time: `${pad(start.getHours())}:${pad(start.getMinutes())}`,
     level: levelOf(activity.description),
+    description: descriptionOf(activity.description),
+    image: listingImageUrl(activity.image) ?? null,
     spots: activity.maxParticipants == null ? null : activity.maxParticipants + 1,
     host: activity.organizer.name,
     hostId: activity.organizerId,
@@ -129,7 +148,7 @@ async function activityTypeId(sport) {
   return type.id;
 }
 
-export async function hostGame({ title, sport, venueId, date, time, level, spots }) {
+export async function hostGame({ title, sport, venueId, date, time, level, spots, description, image }) {
   const start = new Date(`${date}T${time}`);
   await api('/activities', {
     method: 'POST',
@@ -137,10 +156,29 @@ export async function hostGame({ title, sport, venueId, date, time, level, spots
       activityTypeId: await activityTypeId(sport),
       locationId: venueId,
       title,
-      description: `${LEVEL_PREFIX}${level}`,
+      description: `${LEVEL_PREFIX}${level}${description?.trim() ? `\n${description.trim()}` : ''}`,
       date: start.toISOString(),
       startTime: start.toISOString(),
-      maxParticipants: Number(spots) - 1, // the host is one of the players
+      maxParticipants: spots === '' || spots == null ? null : Number(spots) - 1,
+      image: listingImagePayload(image),
+    },
+  });
+  refreshLocalSnapshot();
+}
+
+export async function updateGame(activityId, { title, sport, venueId, date, time, level, spots, description, image }) {
+  const start = new Date(`${date}T${time}`);
+  await api(`/activities/${encodeURIComponent(activityId)}`, {
+    method: 'PUT',
+    body: {
+      activityTypeId: await activityTypeId(sport),
+      locationId: venueId,
+      title,
+      description: `${LEVEL_PREFIX}${level}${description?.trim() ? `\n${description.trim()}` : ''}`,
+      date: start.toISOString(),
+      startTime: start.toISOString(),
+      maxParticipants: spots === '' || spots == null ? null : Number(spots) - 1,
+      image: listingImagePayload(image),
     },
   });
   refreshLocalSnapshot();
@@ -170,7 +208,7 @@ export async function updateParticipation(participationId, status) {
   window.dispatchEvent(new Event('move-notification-change'));
 }
 
-export async function addVenue({ name, area, price, courts, amenities, bookingUrl, surface, lat, lng, sports }) {
+export async function addVenue({ name, area, price, courts, amenities, bookingUrl, surface, lat, lng, sports, image }) {
   const location = await api('/locations', {
     method: 'POST',
     body: {
@@ -184,9 +222,35 @@ export async function addVenue({ name, area, price, courts, amenities, bookingUr
       bookingUrl,
       rates: `₱${Number(price)}/hour`,
       amenities,
+      image: image ?? null,
     },
   });
   refreshLocalSnapshot();
+  return location;
+}
+
+export async function updateVenue(locationId, { name, area, price, courts, amenities, bookingUrl, surface, lat, lng, sports, image }) {
+  const location = await api(`/locations/${encodeURIComponent(locationId)}`, {
+    method: 'PUT',
+    body: {
+      name,
+      address: area,
+      latitude: Number(lat),
+      longitude: Number(lng),
+      sports,
+      courtCount: courts === '' || courts == null ? null : Number(courts),
+      surface,
+      bookingUrl,
+      rates: price === '' || price == null ? null : `₱${Number(price)}/hour`,
+      amenities,
+      image: listingImagePayload(image),
+    },
+  });
+  try {
+    await syncFromApi();
+  } catch (error) {
+    console.warn('MOVE court refresh:', error.message);
+  }
   return location;
 }
 

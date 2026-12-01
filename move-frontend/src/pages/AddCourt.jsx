@@ -1,12 +1,14 @@
-import { useNavigate } from 'react-router-dom';
-import { useState } from 'react';
-import { addVenue } from '../data/api';
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { addVenue, api, toVenue, updateVenue } from '../data/api';
 import { checkCourtAchievements } from '../data/achievements';
 import { SPORTS } from '../data/seed';
 import { SURFACES } from '../data/reviews';
 import { Page, Card, Btn, Field, inputCls, SportIcon } from '../components/ui';
+import { useUser } from '../data/db';
 import CourtLocationPicker from '../components/CourtLocationPicker';
 import CourtLocationSearch from '../components/CourtLocationSearch';
+import ListingImageEditor from '../components/ListingImageEditor';
 
 const isValidCoordinate = (value, min, max) => {
   if (value == null || String(value).trim() === '') return false;
@@ -17,13 +19,45 @@ const normalizedName = (name) => name.normalize('NFKC').trim().replace(/\s+/g, '
 
 export default function AddCourt() {
   const navigate = useNavigate();
-  const [form, setForm] = useState({ name: '', area: '', price: 300, courts: 2, amenities: '', bookingUrl: '', surface: '', lat: '', lng: '' });
+  const user = useUser();
+  const { id } = useParams();
+  const editing = Boolean(id);
+  const [ownerId, setOwnerId] = useState(null);
+  const [form, setForm] = useState({ name: '', area: '', price: 300, courts: 2, amenities: '', bookingUrl: '', surface: '', lat: '', lng: '', image: null });
   const [sports, setSports] = useState(['pickleball']);
+  const [loading, setLoading] = useState(editing);
   const [geoError, setGeoError] = useState('');
   const [error, setError] = useState('');
   const [locationNotice, setLocationNotice] = useState('');
   const [suggestionForName, setSuggestionForName] = useState('');
   const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (!id) return undefined;
+    let active = true;
+    api(`/locations/${encodeURIComponent(id)}`).then((location) => {
+      if (!active) return;
+      const rates = location.facilityDetails?.rates ?? '';
+      setForm({
+        name: location.name ?? '',
+        area: location.address ?? '',
+        price: String(rates).match(/\d+(?:\.\d+)?/)?.[0] ?? '',
+        courts: location.courtCount ?? '',
+        amenities: location.facilityDetails?.amenities ?? '',
+        bookingUrl: location.facilityDetails?.bookingUrl ?? '',
+        surface: location.surface ?? '',
+        lat: location.latitude ?? '',
+        lng: location.longitude ?? '',
+        image: toVenue(location, []).image,
+      });
+      setOwnerId(location.createdById ?? null);
+      setSports(location.sports?.length ? location.sports : ['pickleball']);
+    }).catch((requestError) => {
+      if (active) setError(requestError.message);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [id]);
   const set = (k) => (e) => {
     setForm((current) => ({ ...current, [k]: e.target.value }));
     if (k === 'lat' || k === 'lng') {
@@ -83,16 +117,22 @@ export default function AddCourt() {
     }
     setSaving(true);
     try {
-      await addVenue({
+      const details = {
         ...form,
         name: form.name.trim(),
         area: form.area.trim(),
         amenities: form.amenities.split(',').map((amenity) => amenity.trim()).filter(Boolean).join(', '),
         bookingUrl: form.bookingUrl.trim(),
         sports,
-      });
-      await checkCourtAchievements();
-      navigate('/book');
+      };
+      if (editing) {
+        await updateVenue(id, details);
+        navigate(`/venue/${encodeURIComponent(id)}`, { state: { notice: 'Court details updated successfully.' } });
+      } else {
+        await addVenue(details);
+        await checkCourtAchievements();
+        navigate('/book');
+      }
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -102,8 +142,19 @@ export default function AddCourt() {
   const hasValidCoordinates = isValidCoordinate(form.lat, -90, 90) &&
     isValidCoordinate(form.lng, -180, 180);
 
+  if (editing && !loading && !user?.isAdmin && (!user || ownerId !== user.id)) {
+    return (
+      <Page title="Edit court">
+        <Card>
+          <p role="alert" className="mb-4 text-sm font-semibold text-[#ba1a1a]">{error || 'Only the court creator or an admin can edit this listing.'}</p>
+          <Btn to={`/venue/${encodeURIComponent(id)}`}>Back to court</Btn>
+        </Card>
+      </Page>
+    );
+  }
+
   return (
-    <Page title="Add court" subtitle="List a court so players can find it">
+    <Page title={editing ? 'Edit court' : 'Add court'} subtitle={editing ? 'Update this court listing' : 'List a court so players can find it'}>
       <Card>
         <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
           <CourtLocationSearch query={form.name} onQueryChange={changeName} onSelect={selectSuggestion} />
@@ -123,8 +174,8 @@ export default function AddCourt() {
               ))}
             </div>
           </div>
-          <Field label="Price per court / hr (₱)"><input type="number" min="0" required className={inputCls} value={form.price} onChange={set('price')} /></Field>
-          <Field label="Number of courts"><input type="number" min="1" required className={inputCls} value={form.courts} onChange={set('courts')} /></Field>
+          <Field label="Price per court / hr (₱)"><input type="number" min="0" required={!editing} className={inputCls} value={form.price} onChange={set('price')} /></Field>
+          <Field label="Number of courts"><input type="number" min="1" required={!editing} className={inputCls} value={form.courts} onChange={set('courts')} /></Field>
           <Field label="Court surface (optional)">
             <select className={inputCls} value={form.surface} onChange={set('surface')}>
               <option value="">Not sure</option>
@@ -132,10 +183,13 @@ export default function AddCourt() {
             </select>
           </Field>
           <div className="md:col-span-2">
-            <Field label="Booking link"><input type="url" required className={inputCls} value={form.bookingUrl} onChange={set('bookingUrl')} placeholder="https://..." /></Field>
+            <Field label="Booking link"><input type="url" required={!editing} className={inputCls} value={form.bookingUrl} onChange={set('bookingUrl')} placeholder="https://..." /></Field>
           </div>
           <div className="md:col-span-2">
             <Field label="Amenities (comma separated)"><input className={inputCls} value={form.amenities} onChange={set('amenities')} placeholder="Lighting, Parking" /></Field>
+          </div>
+          <div className="md:col-span-2">
+            <ListingImageEditor value={form.image} onChange={(image) => setForm((current) => ({ ...current, image }))} />
           </div>
           <CourtLocationPicker latitude={form.lat} longitude={form.lng} onSelect={setLocation} />
           {locationNotice && <p role="status" className="text-sm text-[#565e74] md:col-span-2">{locationNotice}</p>}
@@ -148,10 +202,10 @@ export default function AddCourt() {
           {error && <p role="alert" className="text-sm font-semibold text-[#ba1a1a] md:col-span-2">{error}</p>}
           {!hasValidCoordinates && (
             <p className="text-sm text-[#565e74] md:col-span-2">
-              Choose a location suggestion or place a valid pin on the map before adding this court.
+              Choose a location suggestion or place a valid pin on the map before saving this court.
             </p>
           )}
-          <div className="md:col-span-2"><Btn type="submit" disabled={!sports.length || saving || !hasValidCoordinates}>{saving ? 'Saving…' : 'Add court'}</Btn></div>
+          <div className="md:col-span-2"><Btn type="submit" disabled={!sports.length || saving || loading || !hasValidCoordinates}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Add court'}</Btn></div>
         </form>
       </Card>
     </Page>

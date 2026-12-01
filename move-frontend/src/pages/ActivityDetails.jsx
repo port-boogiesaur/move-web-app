@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { api, deleteActivity, requestToJoin, toMatch, updateParticipation } from '../data/api';
 import { useUser } from '../data/db';
 import { Page, Card, Btn, Empty, fmtDate, fmtTime, SportIcon, sportOf } from '../components/ui';
+import ListingImage from '../components/ListingImage';
 
 export default function ActivityDetails() {
   const { activityId } = useParams();
+  const routeLocation = useLocation();
   const user = useUser();
   const [activity, setActivity] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -86,6 +88,7 @@ export default function ActivityDetails() {
   const { raw, match } = activity;
   const isHost = user?.id === raw.organizerId;
   const canDelete = isHost || user?.isAdmin === true;
+  const canEdit = canDelete;
   const joined = isHost || match.userParticipationStatus === 'ACCEPTED';
   const spots = raw.maxParticipants == null ? null : raw.maxParticipants + 1;
   const remaining = spots == null ? null : spots - match.participantCount;
@@ -94,7 +97,9 @@ export default function ActivityDetails() {
   return (
     <Page title="Open play details" subtitle={raw.status.replaceAll('_', ' ').toLowerCase()}>
       {error && <p role="alert" className="mb-3 text-sm font-semibold text-[#ba1a1a]">{error}</p>}
+      {routeLocation.state?.notice && <p role="status" className="mb-3 text-sm font-semibold text-[#006948]">{routeLocation.state.notice}</p>}
       <Card>
+        {match.image && <ListingImage image={match.image} alt={`${raw.title} photo`} className="mb-3 max-h-80 w-full rounded-xl object-cover" />}
         <p className="text-sm font-bold text-[#006948]"><SportIcon sport={match.sport} /> {sportOf(match.sport).label} · {match.level}</p>
         <h2 className="mt-1 text-2xl font-extrabold">{raw.title}</h2>
         <p className="mt-2 text-sm text-[#565e74]">
@@ -104,7 +109,7 @@ export default function ActivityDetails() {
           <Link className="font-semibold text-[#006948] underline" to={`/venue/${raw.locationId}`}>{raw.location.name}</Link>
           {raw.location.address ? ` · ${raw.location.address}` : ''}
         </p>
-        {raw.description && <p className="mt-3 whitespace-pre-wrap text-sm">{raw.description}</p>}
+        {match.description && <p className="mt-3 whitespace-pre-wrap text-sm">{match.description}</p>}
         <p className="mt-3 text-sm font-semibold">
           {match.participantCount} joined{spots == null ? '' : ` · ${remaining} spots remaining`}
         </p>
@@ -127,6 +132,7 @@ export default function ActivityDetails() {
             </Btn>
           )}
           {joined && <Btn to={`/chat/room/${match.id}`} variant="soft">Game chat</Btn>}
+          {canEdit && <Btn to={`/open-play/${encodeURIComponent(match.id)}/edit`} variant="soft">Edit Open Play</Btn>}
           {canDelete && <Btn variant="danger" disabled={deleting} onClick={() => removeActivity(raw.title)}>{deleting ? 'Deleting…' : 'Delete'}</Btn>}
           <Btn to="/open-play" variant="soft">Back to open play</Btn>
         </div>

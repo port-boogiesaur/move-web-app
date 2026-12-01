@@ -19,6 +19,7 @@ import { useReviews } from '../data/reviews';
 import { getTournamentStatus, useTournaments } from '../data/tournaments';
 import { useUserCount } from '../data/userCount';
 import { Btn, fmtDate, fmtDist, fmtTime, sportOf, SportIcon } from '../components/ui';
+import ListingImage from '../components/ListingImage';
 
 const Hero3DModel = lazy(() => import('../components/Hero3DModel'));
 
@@ -30,13 +31,15 @@ const actions = [
   { to: '/leaderboard', label: 'Leaderboard', Icon: IoStatsChartOutline, tint: 'bg-[#e8def8]' },
 ];
 
-function VenueThumbnail({ venueId, label, sport }) {
+function VenueThumbnail({ venueId, label, sport, image }) {
   const reviews = useReviews(venueId, 0);
   const photo = reviews.find((review) => review.photos?.length)?.photos[0];
 
   return (
     <div className="relative h-14 w-16 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-[#d9f7e8] to-[#dce9ff]">
-      {photo ? (
+      {image ? (
+        <ListingImage image={image} alt={`${label} photo`} className="h-full w-full object-cover" />
+      ) : photo ? (
         <img src={photo} alt={`${label} photo`} className="h-full w-full object-cover" />
       ) : (
         <div role="img" aria-label={`${label} photo unavailable`} className="flex h-full w-full items-center justify-center text-[#006948]">
@@ -311,6 +314,7 @@ export default function Discover() {
                 const isHost = activity.hostId === user?.id;
                 return (
                   <article key={activity.id} className="flex basis-[calc(33.333%_-_0.333rem)] min-w-[220px] snap-start flex-col rounded-2xl bg-white p-3 shadow-sm ring-1 ring-[#0b1c30]/5">
+                    {activity.image && <ListingImage image={activity.image} alt={`${activity.title} photo`} className="mb-2 h-16 w-full rounded-lg object-cover" />}
                     <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#006948]">
                       <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#e6f8ee]"><SportIcon sport={activity.sport} size={15} /></span>
                       Open Play · {sport.label}
@@ -361,7 +365,7 @@ export default function Discover() {
                     to={`/venue/${encodeURIComponent(venue.id)}`}
                     className="flex min-h-[68px] min-w-0 items-center gap-2 rounded-xl bg-white p-2 shadow-sm ring-1 ring-[#0b1c30]/5 transition hover:shadow-md"
                   >
-                    <VenueThumbnail venueId={venue.id} label={venue.name} sport={venue.sports?.[0] ?? 'all'} />
+                    <VenueThumbnail venueId={venue.id} label={venue.name} sport={venue.sports?.[0] ?? 'all'} image={venue.image} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
                         <h3 className="truncate text-xs font-bold text-[#0b1c30] sm:text-sm" title={venue.name}>{venue.name}</h3>

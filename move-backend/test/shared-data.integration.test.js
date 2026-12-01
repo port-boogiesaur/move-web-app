@@ -75,6 +75,90 @@ test("shared database features survive refresh and enforce ownership", async () 
   await createAccount("host");
   await createAccount("player");
   await createAccount("other");
+  await createAccount("edit-admin");
+  const adminUser = await prisma.user.findUnique({ where: { email: emailFor("edit-admin") } });
+  await prisma.user.update({ where: { id: adminUser.id }, data: { isAdmin: true } });
+
+  const createdCourtResponse = await request("/locations", {
+    method: "POST",
+    token: users.host,
+    body: {
+      name: `Owner Court ${suffix}`,
+      address: `Minglanilla ${suffix}`,
+      latitude: 10.3157,
+      longitude: 123.8854,
+      sports: ["pickleball"],
+      courtCount: 2,
+      bookingUrl: "https://example.test/book",
+      rates: "₱100/hour",
+      amenities: "Lighting",
+    },
+  });
+  assert.equal(createdCourtResponse.status, 201);
+  const createdCourt = await createdCourtResponse.json();
+  assert.equal(createdCourt.image, null);
+  createdLocationIds.push(createdCourt.id);
+  assert.equal((await request(`/locations/${createdCourt.id}/image`)).status, 404);
+  const unauthenticatedCourtEdit = await request(`/locations/${createdCourt.id}`, {
+    method: "PUT",
+    body: { name: "Unauthenticated edit" },
+  });
+  assert.equal(unauthenticatedCourtEdit.status, 401);
+  const missingCourtEdit = await request(`/locations/${randomUUID()}`, {
+    method: "PUT",
+    token: users.host,
+    body: { name: "Missing court" },
+  });
+  assert.equal(missingCourtEdit.status, 404);
+  const uploadedImage = "data:image/jpeg;base64,/9j/2Q==";
+  await prisma.location.update({ where: { id: location.id }, data: { image: uploadedImage } });
+  const creatorCourtEdit = await request(`/locations/${createdCourt.id}`, {
+    method: "PUT",
+    token: users.host,
+    body: { name: `Creator Edited Court ${suffix}`, image: uploadedImage },
+  });
+  assert.equal(creatorCourtEdit.status, 200);
+  assert.equal((await creatorCourtEdit.json()).image, uploadedImage);
+  const courtImageResponse = await request(`/locations/${createdCourt.id}/image`);
+  assert.equal(courtImageResponse.status, 200);
+  assert.equal(courtImageResponse.headers.get("content-type"), "image/jpeg");
+  assert.equal((await courtImageResponse.arrayBuffer()).byteLength, Buffer.from("/9j/2Q==", "base64").length);
+  const sampleCourtEdit = await request(`/locations/${createdCourt.id}`, {
+    method: "PUT",
+    token: users.host,
+    body: { image: "move-sample:pickleball" },
+  });
+  assert.equal(sampleCourtEdit.status, 200);
+  assert.equal((await sampleCourtEdit.json()).image, "move-sample:pickleball");
+  const removeCourtImage = await request(`/locations/${createdCourt.id}`, {
+    method: "PUT",
+    token: users.host,
+    body: { image: null },
+  });
+  assert.equal(removeCourtImage.status, 200);
+  assert.equal((await removeCourtImage.json()).image, null);
+  const restoreCourtSample = await request(`/locations/${createdCourt.id}`, {
+    method: "PUT",
+    token: users.host,
+    body: { image: "move-sample:pickleball" },
+  });
+  assert.equal(restoreCourtSample.status, 200);
+  const deniedCourtEdit = await request(`/locations/${createdCourt.id}`, {
+    method: "PUT",
+    token: users.other,
+    body: { name: "Outsider edit" },
+  });
+  assert.equal(deniedCourtEdit.status, 403);
+  const adminCourtEdit = await request(`/locations/${createdCourt.id}`, {
+    method: "PUT",
+    token: users["edit-admin"],
+    body: { name: `Admin Edited Court ${suffix}`, createdById: "untrusted-owner" },
+  });
+  assert.equal(adminCourtEdit.status, 200);
+  assert.equal((await prisma.location.findUnique({ where: { id: createdCourt.id } })).createdById, createdCourt.createdById);
+  assert.equal((await (await request("/locations")).json()).find((row) => row.id === createdCourt.id).image, "move-sample:pickleball");
+  assert.equal((await request("/locations/not-a-location/image")).status, 404);
+
 
   const playerUser = await prisma.user.findUnique({ where: { email: emailFor("player") } });
   const friendRequest = await request("/friends/request", {
@@ -133,6 +217,19 @@ test("shared database features survive refresh and enforce ownership", async () 
   activityId = created.activity.id;
   assert.equal(created.activity.organizerId, (await prisma.user.findUnique({ where: { email: emailFor("host") } })).id);
   assert.equal(created.activity.status, "CONFIRMED");
+  assert.equal(created.activity.image, null);
+
+  const unauthenticatedActivityEdit = await request(`/activities/${activityId}`, {
+    method: "PUT",
+    body: { title: "Unauthenticated edit" },
+  });
+  assert.equal(unauthenticatedActivityEdit.status, 401);
+  const missingActivityEdit = await request(`/activities/${randomUUID()}`, {
+    method: "PUT",
+    token: users.host,
+    body: { title: "Missing activity" },
+  });
+  assert.equal(missingActivityEdit.status, 404);
 
   const hostJoin = await request(`/activity-participants/${activityId}/join`, { method: "POST", token: users.host });
   assert.equal(hostJoin.status, 400);
@@ -145,6 +242,7 @@ test("shared database features survive refresh and enforce ownership", async () 
   const hostFeed = await (await request("/activities", { token: users.host })).json();
   const listed = hostFeed.find((row) => row.id === activityId);
   assert.equal(listed.status, "CONFIRMED");
+  assert.equal(listed.location.image, `/locations/${location.id}/image`);
   assert.equal(listed.participants.some((row) => row.status === "PENDING"), true);
   assert.equal(listed.participants.find((row) => row.status === "PENDING").user.name, "Player Updated");
 
@@ -154,6 +252,51 @@ test("shared database features survive refresh and enforce ownership", async () 
     body: { status: "ACCEPTED" },
   });
   assert.equal(accept.status, 200);
+  const hostActivityEdit = await request(`/activities/${activityId}`, {
+    method: "PUT",
+    token: users.host,
+    body: {
+      title: "Host Edited Open Play",
+      image: uploadedImage,
+      organizerId: playerUser.id,
+    },
+  });
+  assert.equal(hostActivityEdit.status, 200);
+  const editedActivity = await hostActivityEdit.json();
+  assert.equal(editedActivity.title, "Host Edited Open Play");
+  assert.equal(editedActivity.image, `/activities/${activityId}/image`);
+  assert.equal(editedActivity.organizerId, (await prisma.user.findUnique({ where: { email: emailFor("host") } })).id);
+  assert.equal(editedActivity.acceptedParticipantCount, 1);
+  const activityImageResponse = await request(`/activities/${activityId}/image`);
+  assert.equal(activityImageResponse.status, 200);
+  assert.equal((await activityImageResponse.arrayBuffer()).byteLength, Buffer.from("/9j/2Q==", "base64").length);
+  assert.equal(
+    (await (await request(`/activities/${activityId}`, { token: users.host })).json()).image,
+    `/activities/${activityId}/image`,
+  );
+  const deniedParticipantEdit = await request(`/activities/${activityId}`, {
+    method: "PUT",
+    token: users.player,
+    body: { title: "Participant edit" },
+  });
+  assert.equal(deniedParticipantEdit.status, 403);
+  const deniedOutsiderActivityEdit = await request(`/activities/${activityId}`, {
+    method: "PUT",
+    token: users.other,
+    body: { title: "Outsider edit" },
+  });
+  assert.equal(deniedOutsiderActivityEdit.status, 403);
+  const adminActivityEdit = await request(`/activities/${activityId}`, {
+    method: "PUT",
+    token: users["edit-admin"],
+    body: { title: "Admin Edited Open Play", image: "move-sample:pickleball" },
+  });
+  assert.equal(adminActivityEdit.status, 200);
+  const adminEditedActivity = await adminActivityEdit.json();
+  assert.equal(adminEditedActivity.acceptedParticipantCount, 1);
+  assert.equal(adminEditedActivity.image, "move-sample:pickleball");
+  assert.equal((await (await request("/activities", { token: users.host })).json()).find((row) => row.id === activityId).image, "move-sample:pickleball");
+  assert.equal((await request("/activities/not-an-activity/image")).status, 404);
   const playerFeed = await (await request("/activities", { token: users.player })).json();
   assert.equal(playerFeed.find((row) => row.id === activityId).participants[0].status, "ACCEPTED");
   const publicActivityResponse = await request(`/activities/${activityId}`);

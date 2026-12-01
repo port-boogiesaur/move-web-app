@@ -73,6 +73,7 @@ model Location {
   courtCount  Int?
   surface     String?
   createdById String?
+  image       String?      @db.Text
 
   facilityDetails FacilityDetails?
   activities      Activity[]
@@ -115,6 +116,7 @@ model Activity {
   endTime         DateTime?
   maxParticipants Int?
   status          ActivityStatus
+  image           String?        @db.Text
   createdAt       DateTime       @default(now())
 
   organizer    User                @relation("ActivityOrganizer", fields: [organizerId], references: [id])

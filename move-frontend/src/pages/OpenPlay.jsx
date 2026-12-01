@@ -9,6 +9,7 @@ import GameReminder from '../components/GameReminder';
 import { setGameReminder } from '../data/reminders';
 import { usePlays, logPlay, todayISO, addDays } from '../data/plays';
 import { Page, Card, Btn, SportChips, Empty, FriendsJoining, fmtDate, fmtTime, sportOf, SportIcon } from '../components/ui';
+import ListingImage from '../components/ListingImage';
 
 export default function OpenPlay() {
   const { activities: matches, loading, error: loadError } = useActivities();
@@ -117,6 +118,7 @@ export default function OpenPlay() {
             const left = m.spots == null ? null : m.spots - m.participantCount;
             return (
               <Card key={m.id}>
+                {m.image && <ListingImage image={m.image} alt={`${m.title} photo`} className="mb-3 h-36 w-full rounded-xl object-cover" />}
                 <p className="text-xs font-bold text-[#006948]"><SportIcon sport={m.sport} /> {sportOf(m.sport).label} · {m.level}</p>
                 <h3 className="mt-1 text-lg font-bold"><Link className="hover:underline" to={`/open-play/${m.id}`}>{m.title}</Link></h3>
                 <p className="text-sm text-[#565e74]">

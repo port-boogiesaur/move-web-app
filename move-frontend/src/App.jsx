@@ -42,6 +42,7 @@ export default function App() {
         <Route path="/map" element={<MapView />} />
         <Route path="/near-me" element={<NearMe />} />
         <Route path="/open-play" element={<OpenPlay />} />
+        <Route path="/open-play/:activityId/edit" element={<HostPlay />} />
         <Route path="/open-play/:activityId" element={<ActivityDetails />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/settings" element={<Settings />} />
@@ -52,6 +53,7 @@ export default function App() {
         <Route path="/tourneys" element={<Tourneys />} />
         <Route path="/tourneys/:id" element={<TournamentDetail />} />
         <Route path="/venue/:id" element={<VenueDetails />} />
+        <Route path="/venue/:id/edit" element={<AddCourt />} />
         <Route path="/courts/new" element={<AddCourt />} />
         <Route path="/tourneys/new" element={<AddTourney />} />
         <Route path="/players/new" element={<AddPlayer />} />
