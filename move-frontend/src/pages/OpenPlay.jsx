@@ -4,6 +4,7 @@ import { IoChatbubbles, IoCheckmarkCircle } from 'react-icons/io5';
 import { getSettings, useUser } from '../data/db';
 import { deleteActivity, requestToJoin, updateParticipation } from '../data/api';
 import { useActivities } from '../data/activities';
+import { useNearby } from '../data/geo';
 import GameReminder from '../components/GameReminder';
 import { setGameReminder } from '../data/reminders';
 import { usePlays, logPlay, todayISO, addDays } from '../data/plays';
@@ -11,18 +12,30 @@ import { Page, Card, Btn, SportChips, Empty, FriendsJoining, fmtDate, fmtTime, s
 
 export default function OpenPlay() {
   const { activities: matches, loading, error: loadError } = useActivities();
+  const { list: nearbyVenues } = useNearby({ withinRadius: false });
   const user = useUser();
   const plays = usePlays();
   const [sport, setSport] = useState('all');
+  const [sort, setSort] = useState('default');
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState({});
   const [busyParticipation, setBusyParticipation] = useState('');
   const [deletingActivity, setDeletingActivity] = useState('');
   const [notice, setNotice] = useState('');
 
+  const venueDistances = new Map(nearbyVenues.map((venue) => [venue.id, venue.distanceKm]));
   const list = matches
     .filter((m) => sport === 'all' || m.sport === sport)
-    .sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
+    .sort((a, b) => {
+      if (sort === 'nearest') {
+        const distanceA = venueDistances.get(a.venueId);
+        const distanceB = venueDistances.get(b.venueId);
+        if (distanceA === undefined && distanceB !== undefined) return 1;
+        if (distanceA !== undefined && distanceB === undefined) return -1;
+        if (distanceA !== undefined && distanceB !== undefined && distanceA !== distanceB) return distanceA - distanceB;
+      }
+      return `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`);
+    });
 
   // The host accepts or declines join requests on the server.
   const join = async (m) => {
@@ -73,6 +86,20 @@ export default function OpenPlay() {
       actions={<Btn to="/host">Host play</Btn>}
     >
       <SportChips value={sport} onChange={setSport} />
+      <div className="mb-4 flex justify-end">
+        <label htmlFor="open-play-sort" className="flex items-center gap-2 text-sm font-semibold text-[#3d4a42]">
+          <span>Sort</span>
+          <select
+            id="open-play-sort"
+            className="rounded-xl border border-[#bccac0] bg-white px-3 py-2.5 text-sm font-medium text-[#0b1c30] outline-none focus:border-[#006948] focus:ring-2 focus:ring-[#85f8c4]"
+            value={sort}
+            onChange={(event) => setSort(event.target.value)}
+          >
+            <option value="default">Default</option>
+            <option value="nearest">Nearest</option>
+          </select>
+        </label>
+      </div>
       {loadError && <p role="alert" className="mb-3 text-sm font-semibold text-[#ba1a1a]">{loadError}</p>}
       {notice && <p role="status" className="mb-3 text-sm font-semibold text-[#006948]">{notice}</p>}
       {loading && list.length === 0 ? (

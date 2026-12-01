@@ -59,7 +59,8 @@ function cacheResults(key, results) {
 
 export default function CourtLocationSearch({ query, onQueryChange, onSelect }) {
   const normalizedQuery = query.trim();
-  const searchRef = useRef(null);
+  const inputRef = useRef(null);
+  const suggestionsRef = useRef(null);
   const [resultState, setResultState] = useState({
     query: '',
     suggestions: [],
@@ -77,7 +78,7 @@ export default function CourtLocationSearch({ query, onQueryChange, onSelect }) 
 
   useEffect(() => {
     const closeOnOutside = (event) => {
-      if (searchRef.current?.contains(event.target)) return;
+      if (inputRef.current?.contains(event.target) || suggestionsRef.current?.contains(event.target)) return;
       if (normalizedQuery.length >= 3) setDismissedQuery(normalizedQuery);
     };
     document.addEventListener('pointerdown', closeOnOutside);
@@ -133,10 +134,11 @@ export default function CourtLocationSearch({ query, onQueryChange, onSelect }) 
   };
 
   return (
-    <div ref={searchRef} className="md:col-span-2">
+    <div className="md:col-span-2">
       <div className="relative">
         <Field label="Court / club name">
           <input
+            ref={inputRef}
             required
             className={inputCls}
             value={query}
@@ -153,6 +155,7 @@ export default function CourtLocationSearch({ query, onQueryChange, onSelect }) 
         </Field>
         {showResults && (
           <div
+            ref={suggestionsRef}
             id="court-location-suggestions"
             role="listbox"
             className="absolute z-[1000] mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-[#bccac0] bg-white p-1 shadow-lg"
