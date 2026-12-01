@@ -21,6 +21,7 @@ model User {
   area                String?
   sport               String?
   isPrivate           Boolean  @default(false)
+  isAdmin             Boolean  @default(false)
   achievements        String[] @default([])
   createdAt           DateTime @default(now())
 

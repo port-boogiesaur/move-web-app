@@ -15,4 +15,4 @@ export const seed = {
   players: [],
 };
 
-export const defaultProfile = { name: 'Player One', sport: 'pickleball', level: 'Beginner', area: 'Talisay', isPrivate: false };
+export const defaultProfile = { name: 'Player One', sport: 'pickleball', level: 'Beginner', area: 'Talisay', isPrivate: false, isAdmin: false };

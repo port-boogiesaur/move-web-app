@@ -31,6 +31,7 @@ const createAccount = async (role) => {
     body: { name: `Integration ${role}`, email, password: "TestPass123!" },
   });
   assert.equal(register.status, 201);
+  assert.equal((await register.json()).user.isAdmin, false);
   const login = await request("/auth/login", {
     method: "POST",
     body: { email, password: "TestPass123!" },
@@ -335,4 +336,86 @@ test("shared database features survive refresh and enforce ownership", async () 
   assert.equal(play.status, 201);
   const plays = await (await request("/plays", { token: users.player })).json();
   assert.equal(plays.some((row) => row.sport === activityType.name.toLowerCase()), true);
+});
+
+test("location deletion enforces ownership, admin access, and related-data protection", async () => {
+  await createAccount("admin");
+  const normalProfile = await (await request("/profile", { token: users.host })).json();
+  assert.equal(normalProfile.isAdmin, false);
+  const attemptedAdminUpdate = await request("/profile", {
+    method: "PATCH",
+    token: users.player,
+    body: { isAdmin: true },
+  });
+  assert.equal(attemptedAdminUpdate.status, 400);
+  assert.equal((await prisma.user.findUnique({ where: { email: emailFor("player") } })).isAdmin, false);
+
+  await prisma.user.update({
+    where: { email: emailFor("admin") },
+    data: { isAdmin: true },
+  });
+  const adminLogin = await request("/auth/login", {
+    method: "POST",
+    body: { email: emailFor("admin"), password: "TestPass123!" },
+  });
+  assert.equal(adminLogin.status, 200);
+  const adminLoginBody = await adminLogin.json();
+  assert.equal(adminLoginBody.user.isAdmin, true);
+  users.admin = adminLoginBody.token;
+  const currentUser = await request("/auth/me", { token: users.admin });
+  assert.equal((await currentUser.json()).isAdmin, true);
+  assert.equal((await (await request("/profile", { token: users.admin })).json()).isAdmin, true);
+
+  const createVenue = async (token, name) => {
+    const response = await request("/locations", {
+      method: "POST",
+      token,
+      body: {
+        name: `${name} ${suffix}`,
+        address: "Cebu City",
+        latitude: 10.3157,
+        longitude: 123.8854,
+        sports: ["pickleball"],
+      },
+    });
+    assert.equal(response.status, 201);
+    const venue = await response.json();
+    createdLocationIds.push(venue.id);
+    return venue;
+  };
+
+  const ownerCourt = await createVenue(users.host, "Owner Court");
+  assert.equal((await request(`/locations/${ownerCourt.id}`, { method: "DELETE" })).status, 401);
+  assert.equal((await request(`/locations/${ownerCourt.id}`, { method: "DELETE", token: users.player })).status, 403);
+  assert.equal((await prisma.location.findUnique({ where: { id: ownerCourt.id } })).id, ownerCourt.id);
+  assert.equal((await request(`/locations/${ownerCourt.id}`, { method: "DELETE", token: users.host })).status, 204);
+  assert.equal((await prisma.location.findUnique({ where: { id: ownerCourt.id } })), null);
+
+  const adminCourt = await createVenue(users.host, "Admin Court");
+  assert.equal((await request(`/locations/${adminCourt.id}`, { method: "DELETE", token: users.admin })).status, 204);
+  assert.equal((await prisma.location.findUnique({ where: { id: adminCourt.id } })), null);
+
+  const reviewCourt = await createVenue(users.host, "Reviewed Court");
+  const player = await prisma.user.findUnique({ where: { email: emailFor("player") } });
+  await prisma.review.create({
+    data: { locationId: reviewCourt.id, userId: player.id, rating: 5 },
+  });
+  await prisma.favorite.create({
+    data: { locationId: reviewCourt.id, userId: player.id },
+  });
+  const blockedReviewDelete = await request(`/locations/${reviewCourt.id}`, {
+    method: "DELETE",
+    token: users.host,
+  });
+  assert.equal(blockedReviewDelete.status, 409);
+  assert.equal(await prisma.review.count({ where: { locationId: reviewCourt.id } }), 1);
+  assert.equal(await prisma.favorite.count({ where: { locationId: reviewCourt.id } }), 1);
+
+  const blockedActivityDelete = await request(`/locations/${location.id}`, {
+    method: "DELETE",
+    token: users.admin,
+  });
+  assert.equal(blockedActivityDelete.status, 409);
+  assert.equal(await prisma.activity.count({ where: { locationId: location.id } }), 1);
+  assert.equal(await prisma.tournament.count({ where: { locationId: location.id } }), 1);
 });

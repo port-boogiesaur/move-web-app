@@ -19,6 +19,7 @@ const tournamentsRoutes = require("./routes/tournaments.routes");
 const playsRoutes = require("./routes/plays.routes");
 const activityMessagesRoutes = require("./routes/activityMessages.routes");
 const authenticateToken = require("./middleware/auth.middleware");
+const prisma = require("./config/prisma");
 
 const app = express();
 
@@ -49,11 +50,22 @@ app.get("/api/health", (req, res) => {
     app: "MOVE API",
   });
 });
-app.get("/api/auth/me", authenticateToken, (req, res) => {
-  res.json({
-    message: "Authentication successful",
-    userId: req.user.id,
-  });
+app.get("/api/auth/me", authenticateToken, async (req, res) => {
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.id },
+      select: { id: true, isAdmin: true },
+    });
+    if (!user) return res.status(404).json({ message: "User not found" });
+    res.json({
+      message: "Authentication successful",
+      userId: user.id,
+      isAdmin: user.isAdmin,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Failed to fetch authenticated user" });
+  }
 });
 
 module.exports = app;

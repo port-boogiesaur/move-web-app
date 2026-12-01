@@ -10,6 +10,7 @@ const profileSelect = {
   area: true,
   sport: true,
   isPrivate: true,
+  isAdmin: true,
   achievements: true,
   createdAt: true,
 };

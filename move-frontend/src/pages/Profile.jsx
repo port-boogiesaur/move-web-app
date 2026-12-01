@@ -88,7 +88,10 @@ export default function Profile() {
       <Card className="mb-4 flex items-center gap-4">
         <Avatar name={profile.name} src={profile.avatar} size={80} />
         <div className="min-w-0">
-          <p className="truncate font-bold">{profile.name}</p>
+          <p className="truncate font-bold">
+            {profile.name}
+            {profile.isAdmin && <span className="ml-2 inline-flex items-center rounded-full bg-[#ffddb8] px-2 py-0.5 align-middle text-[10px] font-extrabold tracking-wider text-[#7a3e00]">ADMIN</span>}
+          </p>
           <p className="truncate text-sm text-[#565e74]">{profile.email}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <label className="inline-flex cursor-pointer items-center rounded-full bg-[#e5eeff] px-4 py-2 text-sm font-bold hover:bg-[#d3e4fe]">

@@ -179,9 +179,15 @@ export async function addVenue({ name, area, price, courts, amenities, bookingUr
   return location;
 }
 
+export async function deleteVenue(locationId) {
+  await api(`/locations/${encodeURIComponent(locationId)}`, { method: 'DELETE' });
+  refreshLocalSnapshot();
+}
+
 const profileToLocal = (profile) => ({
   ...profile,
   avatar: profile.profilePicture,
+  isAdmin: profile.isAdmin === true,
   level: profile.skillLevel ?? 'Beginner',
   sport: profile.sport ?? 'pickleball',
   area: profile.area ?? '',

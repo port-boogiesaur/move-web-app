@@ -41,6 +41,7 @@ const register = async (req, res) => {
         email: user.email,
         profilePicture: user.profilePicture,
         bio: user.bio,
+        isAdmin: user.isAdmin,
         createdAt: user.createdAt,
       },
     });
@@ -107,6 +108,7 @@ const login = async (req, res) => {
         area: user.area,
         sport: user.sport,
         isPrivate: user.isPrivate,
+        isAdmin: user.isAdmin,
         achievements: user.achievements,
       },
     });

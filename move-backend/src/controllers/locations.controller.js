@@ -147,8 +147,67 @@ const getLocationById = async (req, res) => {
   }
 };
 
+const deleteLocation = async (req, res) => {
+  try {
+    const result = await prisma.$transaction(async (transaction) => {
+      const lockedLocations = await transaction.$queryRaw`
+        SELECT "id" FROM "Location" WHERE "id" = ${req.params.id} FOR UPDATE
+      `;
+      if (!lockedLocations.length) return { status: 404 };
+
+      const user = await transaction.user.findUnique({
+        where: { id: req.user.id },
+        select: { isAdmin: true },
+      });
+      if (!user) return { status: 401 };
+
+      const location = await transaction.location.findUnique({
+        where: { id: req.params.id },
+        select: {
+          createdById: true,
+          _count: {
+            select: {
+              activities: true,
+              tournaments: true,
+              reviews: true,
+              favorites: true,
+            },
+          },
+        },
+      });
+      if (!location) return { status: 404 };
+      if (location.createdById !== req.user.id && !user.isAdmin) return { status: 403 };
+
+      const { activities, tournaments, reviews, favorites } = location._count;
+      if (activities || tournaments || reviews || favorites) return { status: 409 };
+
+      await transaction.location.delete({ where: { id: req.params.id } });
+      return { status: 204 };
+    });
+
+    if (result.status === 204) return res.status(204).end();
+    const messages = {
+      401: "Authentication required",
+      403: "You can only delete courts you created.",
+      404: "Location not found",
+      409: "This court is in use by activities, tournaments, reviews, or favorites and cannot be deleted.",
+    };
+    return res.status(result.status).json({ message: messages[result.status] });
+  } catch (error) {
+    if (error.code === "P2003" || error.code === "P2034") {
+      return res.status(409).json({
+        message: "This court is in use by activities, tournaments, reviews, or favorites and cannot be deleted.",
+      });
+    }
+    if (error.code === "P2025") return res.status(404).json({ message: "Location not found" });
+    console.error(error);
+    return res.status(500).json({ message: "Failed to delete location" });
+  }
+};
+
 module.exports = {
   getLocations,
   createLocation,
   getLocationById,
+  deleteLocation,
 };

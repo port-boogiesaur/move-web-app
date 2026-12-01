@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { useTable } from '../data/db';
+import { deleteVenue } from '../data/api';
+import { useTable, useUser } from '../data/db';
 import { useNearby } from '../data/geo';
 import Reviews from '../components/Reviews';
 import FavButton from '../components/FavButton';
@@ -8,10 +10,40 @@ import { Page, Card, Btn, Empty, peso, fmtDist, fmtDate, fmtTime, sportOf, Sport
 
 export default function VenueDetails() {
   const { id } = useParams();
+  const user = useUser();
   const venues = useTable('venues');
   const matches = useTable('matches');
   const { list: nearby } = useNearby({ withinRadius: false });
   const venue = nearby.find((v) => v.id === id) ?? venues.find((v) => v.id === id);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [deletedName, setDeletedName] = useState('');
+  const canDelete = Boolean(venue && user && (user.isAdmin || venue.addedBy === user.id));
+
+  const removeVenue = async () => {
+    if (!window.confirm(`Delete ${venue.name}?`)) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await deleteVenue(venue.id);
+      setDeletedName(venue.name);
+    } catch (requestError) {
+      setDeleteError(requestError.message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  if (deletedName) {
+    return (
+      <Page title="Court deleted" back={false}>
+        <Card>
+          <p role="status" className="mb-4 text-sm font-semibold text-[#006948]">{deletedName} was deleted successfully.</p>
+          <Btn to="/map">Browse courts</Btn>
+        </Card>
+      </Page>
+    );
+  }
 
   if (!venue) {
     return (
@@ -24,7 +56,17 @@ export default function VenueDetails() {
   const upcoming = matches.filter((m) => m.venueId === venue.id);
 
   return (
-    <Page title={venue.name} subtitle={venue.area} actions={<FavButton venueId={venue.id} withLabel />}>
+    <Page
+      title={venue.name}
+      subtitle={venue.area}
+      actions={(
+        <div className="flex flex-wrap justify-end gap-2">
+          <FavButton venueId={venue.id} withLabel />
+          {canDelete && <Btn variant="danger" disabled={deleting} onClick={removeVenue}>{deleting ? 'Deleting…' : 'Delete court'}</Btn>}
+        </div>
+      )}
+    >
+      {deleteError && <p role="alert" className="mb-3 text-sm font-semibold text-[#ba1a1a]">{deleteError}</p>}
       <Card>
         <div className="flex items-start justify-between">
           <p className="flex flex-wrap items-center gap-x-4 gap-y-1">{venue.sports.map((s) => <span key={s} className="inline-flex items-center gap-1.5"><SportIcon sport={s} size={18} /> {sportOf(s).label}</span>)}</p>
