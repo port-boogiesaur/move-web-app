@@ -6,9 +6,9 @@ import { checkFavoriteAchievement } from './achievements';
 
 export function useFavorites() {
   const user = useUser();
-  const { rows } = useServerList('/favorites', Boolean(user));
+  const { rows, loading, error } = useServerList('/favorites', Boolean(user));
   const ids = useMemo(() => new Set(rows.map((row) => row.locationId)), [rows]);
-  return { ids, has: (id) => ids.has(id) };
+  return { ids, has: (id) => ids.has(id), loading, error };
 }
 
 export async function toggleFavorite(venueId, save) {

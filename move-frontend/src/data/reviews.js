@@ -38,8 +38,12 @@ export async function deleteReview(id) {
   window.dispatchEvent(new Event('move-data-change'));
 }
 
-export function useReviews(venueId) {
-  const { rows } = useServerList(`/locations/${encodeURIComponent(venueId)}/reviews`);
+export function useReviews(venueId, refreshMs = 10000) {
+  const { rows } = useServerList(
+    `/locations/${encodeURIComponent(venueId ?? '')}/reviews`,
+    Boolean(venueId),
+    refreshMs,
+  );
   return rows.map((review) => ({ ...review, author: review.user?.name ?? 'MOVE player' }));
 }
 
