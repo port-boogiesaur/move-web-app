@@ -227,8 +227,51 @@ const getActivityById = async (req, res) => {
   }
 };
 
+const deleteActivity = async (req, res) => {
+  try {
+    const result = await prisma.$transaction(async (transaction) => {
+      const lockedActivities = await transaction.$queryRaw`
+        SELECT "id" FROM "Activity" WHERE "id" = ${req.params.activityId} FOR UPDATE
+      `;
+      if (!lockedActivities.length) return { status: 404 };
+
+      const user = await transaction.user.findUnique({
+        where: { id: req.user.id },
+        select: { isAdmin: true },
+      });
+      if (!user) return { status: 401 };
+
+      const activity = await transaction.activity.findUnique({
+        where: { id: req.params.activityId },
+        select: { organizerId: true },
+      });
+      if (!activity) return { status: 404 };
+      if (activity.organizerId !== req.user.id && !user.isAdmin) return { status: 403 };
+
+      await transaction.activity.delete({ where: { id: req.params.activityId } });
+      return { status: 204 };
+    });
+
+    if (result.status === 204) return res.status(204).end();
+    const messages = {
+      401: "Authentication required",
+      403: "Only the activity organizer or an admin can delete this activity",
+      404: "Activity not found",
+    };
+    return res.status(result.status).json({ message: messages[result.status] });
+  } catch (error) {
+    if (error.code === "P2034") {
+      return res.status(409).json({ message: "Activity changed while being deleted; refresh and try again" });
+    }
+    if (error.code === "P2025") return res.status(404).json({ message: "Activity not found" });
+    console.error(error);
+    return res.status(500).json({ message: "Failed to delete activity" });
+  }
+};
+
 module.exports = {
   createActivity,
   getActivities,
   getActivityById,
+  deleteActivity,
 };

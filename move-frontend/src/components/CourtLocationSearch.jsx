@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Field, inputCls } from './ui';
 
 const SEARCH_URL = 'https://photon.komoot.io/api/';
@@ -59,6 +59,7 @@ function cacheResults(key, results) {
 
 export default function CourtLocationSearch({ query, onQueryChange, onSelect }) {
   const normalizedQuery = query.trim();
+  const searchRef = useRef(null);
   const [resultState, setResultState] = useState({
     query: '',
     suggestions: [],
@@ -73,6 +74,15 @@ export default function CourtLocationSearch({ query, onQueryChange, onSelect }) 
   const isSearching = normalizedQuery.length >= 3 && (!isCurrentQuery || !searched);
   const showResults = dismissedQuery !== normalizedQuery && normalizedQuery.length >= 3 &&
     (isSearching || searchError || (searched && suggestions.length === 0) || suggestions.length > 0);
+
+  useEffect(() => {
+    const closeOnOutside = (event) => {
+      if (searchRef.current?.contains(event.target)) return;
+      if (normalizedQuery.length >= 3) setDismissedQuery(normalizedQuery);
+    };
+    document.addEventListener('pointerdown', closeOnOutside);
+    return () => document.removeEventListener('pointerdown', closeOnOutside);
+  }, [normalizedQuery]);
 
   useEffect(() => {
     if (normalizedQuery.length < 3) return undefined;
@@ -123,7 +133,7 @@ export default function CourtLocationSearch({ query, onQueryChange, onSelect }) 
   };
 
   return (
-    <div className="md:col-span-2">
+    <div ref={searchRef} className="md:col-span-2">
       <div className="relative">
         <Field label="Court / club name">
           <input

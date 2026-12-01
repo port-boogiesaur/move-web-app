@@ -14,6 +14,7 @@ let location;
 let activityId;
 let tournamentId;
 const createdLocationIds = [];
+const createdActivityIds = [];
 
 const request = (path, { method = "GET", token, body } = {}) => fetch(`${baseUrl}/api${path}`, {
   method,
@@ -60,6 +61,7 @@ before(async () => {
 
 after(async () => {
   if (activityId) await prisma.activity.deleteMany({ where: { id: activityId } });
+  if (createdActivityIds.length) await prisma.activity.deleteMany({ where: { id: { in: createdActivityIds } } });
   if (tournamentId) await prisma.tournament.deleteMany({ where: { id: tournamentId } });
   await prisma.user.deleteMany({ where: { email: { in: Object.keys(users).map(emailFor) } } });
   if (createdLocationIds.length) await prisma.location.deleteMany({ where: { id: { in: createdLocationIds } } });
@@ -418,4 +420,86 @@ test("location deletion enforces ownership, admin access, and related-data prote
   assert.equal(blockedActivityDelete.status, 409);
   assert.equal(await prisma.activity.count({ where: { locationId: location.id } }), 1);
   assert.equal(await prisma.tournament.count({ where: { locationId: location.id } }), 1);
+});
+
+test("Open Play deletion enforces organizer/admin access and preserves activity history", async () => {
+  const createActivity = async (title) => {
+    const startTime = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const response = await request("/activities", {
+      method: "POST",
+      token: users.host,
+      body: {
+        activityTypeId: activityType.id,
+        locationId: location.id,
+        title,
+        date: startTime,
+        startTime,
+        maxParticipants: 4,
+      },
+    });
+    assert.equal(response.status, 201);
+    const activity = (await response.json()).activity;
+    createdActivityIds.push(activity.id);
+    return activity;
+  };
+
+  const host = await prisma.user.findUnique({ where: { email: emailFor("host") } });
+  const player = await prisma.user.findUnique({ where: { email: emailFor("player") } });
+  const other = await prisma.user.findUnique({ where: { email: emailFor("other") } });
+  const organizerActivity = await createActivity("Organizer Delete Test");
+  await prisma.activityParticipant.create({
+    data: { activityId: organizerActivity.id, userId: player.id, status: "PENDING" },
+  });
+  await prisma.invitation.create({
+    data: {
+      activityId: organizerActivity.id,
+      senderId: host.id,
+      receiverId: other.id,
+      status: "PENDING",
+    },
+  });
+  await prisma.activityMessage.create({
+    data: { activityId: organizerActivity.id, senderId: host.id, content: "Activity-scoped message" },
+  });
+  await prisma.bookingProof.create({
+    data: { activityId: organizerActivity.id, fileUrl: "https://example.test/proof", status: "PENDING" },
+  });
+  const playLog = await prisma.playLog.create({
+    data: {
+      userId: player.id,
+      sport: "pickleball",
+      date: new Date(),
+      activityId: organizerActivity.id,
+    },
+  });
+
+  assert.equal((await request(`/activities/${organizerActivity.id}`, { method: "DELETE" })).status, 401);
+  assert.equal((await request(`/activities/${organizerActivity.id}`, {
+    method: "DELETE",
+    token: users.other,
+  })).status, 403);
+  assert.ok(await prisma.activity.findUnique({ where: { id: organizerActivity.id } }));
+
+  assert.equal((await request(`/activities/${organizerActivity.id}`, {
+    method: "DELETE",
+    token: users.host,
+  })).status, 204);
+  assert.equal(await prisma.activity.findUnique({ where: { id: organizerActivity.id } }), null);
+  assert.equal((await (await request("/activities", { token: users.host })).json())
+    .some((activity) => activity.id === organizerActivity.id), false);
+  assert.equal((await request(`/activities/${organizerActivity.id}`, { token: users.host })).status, 404);
+  assert.equal(await prisma.activityParticipant.count({ where: { activityId: organizerActivity.id } }), 0);
+  assert.equal(await prisma.invitation.count({ where: { activityId: organizerActivity.id } }), 0);
+  assert.equal(await prisma.activityMessage.count({ where: { activityId: organizerActivity.id } }), 0);
+  assert.equal(await prisma.bookingProof.findUnique({ where: { activityId: organizerActivity.id } }), null);
+  assert.equal((await prisma.playLog.findUnique({ where: { id: playLog.id } })).activityId, null);
+
+  const adminActivity = await createActivity("Admin Delete Test");
+  assert.equal((await request(`/activities/${adminActivity.id}`, {
+    method: "DELETE",
+    token: users.admin,
+  })).status, 204);
+  assert.equal(await prisma.activity.findUnique({ where: { id: adminActivity.id } }), null);
+  assert.equal((await (await request("/activities", { token: users.host })).json())
+    .some((activity) => activity.id === adminActivity.id), false);
 });

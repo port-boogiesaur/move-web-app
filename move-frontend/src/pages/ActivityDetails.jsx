@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api, requestToJoin, toMatch, updateParticipation } from '../data/api';
+import { api, deleteActivity, requestToJoin, toMatch, updateParticipation } from '../data/api';
 import { useUser } from '../data/db';
 import { Page, Card, Btn, Empty, fmtDate, fmtTime, SportIcon, sportOf } from '../components/ui';
 
@@ -11,6 +11,8 @@ export default function ActivityDetails() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [deletedTitle, setDeletedTitle] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -51,6 +53,31 @@ export default function ActivityDetails() {
     }
   };
 
+  const removeActivity = async (title) => {
+    if (!window.confirm(`Delete "${title}"? Its participants, invitations, booking proof, and game chat will also be removed.`)) return;
+    setDeleting(true);
+    setError('');
+    try {
+      await deleteActivity(activityId);
+      setDeletedTitle(title);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  if (deletedTitle) {
+    return (
+      <Page title="Open play deleted" back={false}>
+        <Card>
+          <p role="status" className="mb-4 text-sm font-semibold text-[#006948]">"{deletedTitle}" was deleted.</p>
+          <Btn to="/open-play">Back to open play</Btn>
+        </Card>
+      </Page>
+    );
+  }
+
   if (loading && !activity) return <Page title="Open play"><p className="py-8 text-center">Loading activity…</p></Page>;
   if (!activity) {
     return <Page title="Open play"><Empty title={error || 'Activity not found'} action={<Btn to="/open-play">Back to open play</Btn>} /></Page>;
@@ -58,6 +85,7 @@ export default function ActivityDetails() {
 
   const { raw, match } = activity;
   const isHost = user?.id === raw.organizerId;
+  const canDelete = isHost || user?.isAdmin === true;
   const joined = isHost || match.userParticipationStatus === 'ACCEPTED';
   const spots = raw.maxParticipants == null ? null : raw.maxParticipants + 1;
   const remaining = spots == null ? null : spots - match.participantCount;
@@ -99,6 +127,7 @@ export default function ActivityDetails() {
             </Btn>
           )}
           {joined && <Btn to={`/chat/room/${match.id}`} variant="soft">Game chat</Btn>}
+          {canDelete && <Btn variant="danger" disabled={deleting} onClick={() => removeActivity(raw.title)}>{deleting ? 'Deleting…' : 'Delete'}</Btn>}
           <Btn to="/open-play" variant="soft">Back to open play</Btn>
         </div>
       </Card>

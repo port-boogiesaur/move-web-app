@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { IoChatbubbles, IoCheckmarkCircle } from 'react-icons/io5';
 import { getSettings, useUser } from '../data/db';
-import { requestToJoin, updateParticipation } from '../data/api';
+import { deleteActivity, requestToJoin, updateParticipation } from '../data/api';
 import { useActivities } from '../data/activities';
 import GameReminder from '../components/GameReminder';
 import { setGameReminder } from '../data/reminders';
@@ -17,6 +17,8 @@ export default function OpenPlay() {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState({});
   const [busyParticipation, setBusyParticipation] = useState('');
+  const [deletingActivity, setDeletingActivity] = useState('');
+  const [notice, setNotice] = useState('');
 
   const list = matches
     .filter((m) => sport === 'all' || m.sport === sport)
@@ -48,6 +50,21 @@ export default function OpenPlay() {
     }
   };
 
+  const removeActivity = async (activity) => {
+    if (!window.confirm(`Delete "${activity.title}"? Its participants, invitations, booking proof, and game chat will also be removed.`)) return;
+    setDeletingActivity(activity.id);
+    setError({});
+    setNotice('');
+    try {
+      await deleteActivity(activity.id);
+      setNotice(`"${activity.title}" was deleted.`);
+    } catch (requestError) {
+      setError({ [activity.id]: requestError.message });
+    } finally {
+      setDeletingActivity('');
+    }
+  };
+
   return (
     <Page
       title="Open play"
@@ -57,6 +74,7 @@ export default function OpenPlay() {
     >
       <SportChips value={sport} onChange={setSport} />
       {loadError && <p role="alert" className="mb-3 text-sm font-semibold text-[#ba1a1a]">{loadError}</p>}
+      {notice && <p role="status" className="mb-3 text-sm font-semibold text-[#006948]">{notice}</p>}
       {loading && list.length === 0 ? (
         <p className="py-6 text-center text-sm text-[#565e74]">Loading open play…</p>
       ) : list.length === 0 ? (
@@ -65,6 +83,7 @@ export default function OpenPlay() {
         <div className="grid gap-3 md:grid-cols-2">
           {list.map((m) => {
             const isHost = m.hostId === user?.id;
+            const canDelete = isHost || user?.isAdmin === true;
             const isIn = isHost || m.userParticipationStatus === 'ACCEPTED';
             const requested = m.userParticipationStatus === 'PENDING';
             const open = m.status === 'CONFIRMED';
@@ -101,6 +120,11 @@ export default function OpenPlay() {
                       const result = await logPlay({ sport: m.sport, date: m.date, matchId: m.id });
                       if (!result.ok) setError({ [m.id]: result.error });
                     }}>Check in</Btn>
+                  )}
+                  {canDelete && (
+                    <Btn variant="danger" disabled={deletingActivity === m.id} onClick={() => removeActivity(m)}>
+                      {deletingActivity === m.id ? 'Deleting…' : 'Delete'}
+                    </Btn>
                   )}
                 </div>
                 {error[m.id] && <p role="alert" className="mt-2 text-sm font-semibold text-[#ba1a1a]">{error[m.id]}</p>}

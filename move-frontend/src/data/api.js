@@ -150,6 +150,11 @@ export async function leaveActivity(matchId) {
   refreshLocalSnapshot();
 }
 
+export async function deleteActivity(activityId) {
+  await api(`/activities/${encodeURIComponent(activityId)}`, { method: 'DELETE' });
+  refreshLocalSnapshot();
+}
+
 export async function updateParticipation(participationId, status) {
   await api(`/activity-participants/${encodeURIComponent(participationId)}`, {
     method: 'PATCH',
