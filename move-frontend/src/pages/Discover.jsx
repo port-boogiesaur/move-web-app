@@ -1,14 +1,13 @@
 import { lazy, Suspense, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { IoSearch, IoCalendarOutline, IoAddCircleOutline, IoPeopleOutline, IoTrophyOutline, IoArrowForward, IoHeartOutline, IoStatsChartOutline } from 'react-icons/io5';
+import { IoSearch, IoAddCircleOutline, IoPeopleOutline, IoTrophyOutline, IoArrowForward, IoHeartOutline, IoStatsChartOutline } from 'react-icons/io5';
 import { useTable } from '../data/db';
 import { useUserCount } from '../data/userCount';
-import { SportChips, VenueCard, Btn, inputCls } from '../components/ui';
+import { Btn, inputCls } from '../components/ui';
 
 const Hero3DModel = lazy(() => import('../components/Hero3DModel'));
 
 const actions = [
-  { to: '/book', label: 'Book Court', Icon: IoCalendarOutline, tint: 'bg-[#85f8c4]' },
   { to: '/host', label: 'Host Play', Icon: IoAddCircleOutline, tint: 'bg-[#dae2fd]' },
   { to: '/players', label: 'Find Players', Icon: IoPeopleOutline, tint: 'bg-[#d3e4fe]' },
   { to: '/tourneys', label: 'Tourneys', Icon: IoTrophyOutline, tint: 'bg-[#ffddb8]' },
@@ -19,12 +18,10 @@ const actions = [
 export default function Discover() {
   const navigate = useNavigate();
   const venues = useTable('venues');
-  const [sport, setSport] = useState('all');
   const [q, setQ] = useState('');
 
   const matches = useTable('matches');
   const players = useUserCount();
-  const popular = venues.filter((v) => sport === 'all' || v.sports.includes(sport));
 
   return (
     <div className="relative isolate w-full overflow-hidden">
@@ -33,8 +30,6 @@ export default function Discover() {
           <IoSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-[#006948]" size={20} />
           <input className={`${inputCls} rounded-full py-3 pl-11`} placeholder="Search courts, clubs, or matches…" value={q} onChange={(e) => setQ(e.target.value)} />
         </form>
-
-        <SportChips value={sport} onChange={setSport} />
 
         <section className="-mt-2 mb-4 grid overflow-hidden rounded-3xl bg-transparent shadow-lg shadow-[#0b1c30]/5 ring-1 ring-[#0b1c30]/5 md:grid-cols-[1.15fr_0.85fr]">
           <div className="flex flex-col justify-center gap-2.5 bg-white p-5 md:p-6">
@@ -67,14 +62,6 @@ export default function Discover() {
             </Link>
           ))}
         </section>
-
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-base font-bold sm:text-lg">Courts you can book</h2>
-          <Btn to="/courts/new" variant="soft" className="px-4 py-2">Add court</Btn>
-        </div>
-        <div className="grid gap-2.5 md:grid-cols-2">
-          {popular.map((v) => <VenueCard key={v.id} venue={v} />)}
-        </div>
       </div>
     </div>
   );

@@ -16,7 +16,14 @@ export const fmtTime = (hhmm) => {
   const [h, m] = hhmm.split(':').map(Number);
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
 };
-export const fmtDist = (km, unit = 'km') => (unit === 'mi' ? `${(km * 0.621371).toFixed(1)} mi` : `${Number(km).toFixed(Number.isInteger(km) ? 0 : 1)} km`);
+export const fmtDist = (km, unit = 'km') => {
+  if (km == null || (typeof km === 'string' && !km.trim())) return 'Distance unavailable';
+  const distance = Number(km);
+  if (!Number.isFinite(distance) || distance < 0) return 'Distance unavailable';
+  return unit === 'mi'
+    ? `${(distance * 0.621371).toFixed(1)} mi`
+    : `${distance.toFixed(Number.isInteger(distance) ? 0 : 1)} km`;
+};
 export const sportOf = (key) => SPORTS.find((s) => s.key === key) ?? { key, label: key, emoji: '🏅' };
 
 export const firstName = (n) => n.split(' ')[0];
@@ -127,25 +134,26 @@ export function Empty({ title, hint, action }) {
 export function VenueCard({ venue, selected, onSelect }) {
   const { unit } = useSettings();
   return (
-    <Card className={`transition ${selected ? 'ring-2 ring-[#006948]' : ''}`}>
-      <div className="flex items-start justify-between gap-3" onClick={onSelect} role={onSelect ? 'button' : undefined}>
-        <div className="min-w-0">
-          <h3 className="truncate font-bold">{venue.name}</h3>
-          <p className="truncate text-sm text-[#565e74]">{venue.area}</p>
+    <Card className={`w-full min-w-0 transition ${selected ? 'ring-2 ring-[#006948]' : ''}`}>
+      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between" onClick={onSelect} role={onSelect ? 'button' : undefined}>
+        <div className="min-w-0 flex-1">
+          <h3 className="break-words font-bold">{venue.name}</h3>
+          <p className="break-words text-sm text-[#565e74]">{venue.area}</p>
           <div className="mt-0.5"><RatingBadge venueId={venue.id} /></div>
-          <p className="mt-1 text-sm">
-            <span className="inline-flex items-center gap-1.5 align-middle">{venue.sports.map((s) => <SportIcon key={s} sport={s} size={18} />)}</span> · {venue.courts ? `${venue.courts} courts · ` : ''}{fmtDist(venue.distanceKm, unit)}
+          <p className="mt-1 flex flex-wrap items-center gap-x-1 text-sm">
+            <span className="inline-flex flex-wrap items-center gap-1.5 align-middle">{venue.sports.map((s) => <SportIcon key={s} sport={s} size={18} />)}</span>
+            <span>{venue.courts ? `${venue.courts} courts · ` : ''}{fmtDist(venue.distanceKm, unit)}</span>
           </p>
         </div>
-        <div className="shrink-0 text-right">
+        <div className="flex shrink-0 items-center justify-between gap-3 text-left sm:flex-col sm:items-end sm:text-right">
           <p className="text-lg font-extrabold text-[#006948]">{peso(venue.price)}</p>
           <p className="text-xs text-[#565e74]">per court / hr</p>
-          <div className="mt-2 flex justify-end"><FavButton venueId={venue.id} /></div>
+          <div className="sm:mt-2"><FavButton venueId={venue.id} /></div>
         </div>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <Btn to={`/venue/${venue.id}`} variant="soft">Details</Btn>
-        <Btn to={`/book/${venue.id}`}>Book court</Btn>
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <Btn to={`/venue/${venue.id}`} variant="soft" className="w-full min-w-0 whitespace-normal px-3 text-center">Details</Btn>
+        <Btn to={`/book/${venue.id}`} className="w-full min-w-0 whitespace-normal px-3 text-center">Book court</Btn>
       </div>
     </Card>
   );

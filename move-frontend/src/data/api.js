@@ -38,6 +38,12 @@ export async function api(path, { method = 'GET', body } = {}) {
 const sportKey = (activityType) => activityType?.name.toLowerCase() ?? 'other';
 const pad = (n) => String(n).padStart(2, '0');
 const localDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseCoordinate = (value, min, max) => {
+  if ((typeof value !== 'number' && typeof value !== 'string') ||
+    (typeof value === 'string' && !value.trim())) return null;
+  const coordinate = Number(value);
+  return Number.isFinite(coordinate) && coordinate >= min && coordinate <= max ? coordinate : null;
+};
 
 // The backend has no skill level column yet, so it rides in the description.
 const LEVEL_PREFIX = 'Skill level: ';
@@ -53,8 +59,8 @@ function toVenue(location, activities) {
     name: location.name,
     area: location.address,
     description: location.description,
-    lat: Number(location.latitude),
-    lng: Number(location.longitude),
+    lat: parseCoordinate(location.latitude, -90, 90),
+    lng: parseCoordinate(location.longitude, -180, 180),
     type: location.type,
     sports,
     price: Number(details?.rates?.replace(/[^\d.]/g, '')) || 0,

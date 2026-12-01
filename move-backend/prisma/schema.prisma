@@ -294,7 +294,11 @@ model Tournament {
   locationId  String
   activityTypeId String
   name        String
+  description String?
+  gameFormat  String   @default("Singles")
   date        DateTime
+  registrationDeadline DateTime?
+  externalRegistrationUrl String?
   entryFee    Int      @default(0)
   slots       Int
   createdAt   DateTime @default(now())

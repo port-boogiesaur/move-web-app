@@ -92,7 +92,7 @@ export default function AddCourt() {
         sports,
       });
       await checkCourtAchievements();
-      navigate('/map');
+      navigate('/book');
     } catch (requestError) {
       setError(requestError.message);
     } finally {

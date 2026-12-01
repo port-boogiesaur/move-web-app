@@ -4,14 +4,16 @@ const optionalAuth = require("../middleware/optionalAuth.middleware");
 const {
   listTournaments,
   createTournament,
-  registerForTournament,
-  withdrawFromTournament,
+  trackTournament,
+  untrackTournament,
 } = require("../controllers/tournaments.controller");
 
 const router = express.Router();
 router.get("/", optionalAuth, listTournaments);
 router.post("/", authenticateToken, createTournament);
-router.post("/:tournamentId/registrations", authenticateToken, registerForTournament);
-router.delete("/:tournamentId/registrations", authenticateToken, withdrawFromTournament);
+router.post("/:tournamentId/tracking", authenticateToken, trackTournament);
+router.delete("/:tournamentId/tracking", authenticateToken, untrackTournament);
+router.post("/:tournamentId/registrations", authenticateToken, trackTournament);
+router.delete("/:tournamentId/registrations", authenticateToken, untrackTournament);
 
 module.exports = router;

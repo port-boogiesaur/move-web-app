@@ -12,9 +12,9 @@ let baseUrl;
 let activityType;
 let location;
 let activityId;
-let tournamentId;
 const createdLocationIds = [];
 const createdActivityIds = [];
+const createdTournamentIds = [];
 
 const request = (path, { method = "GET", token, body } = {}) => fetch(`${baseUrl}/api${path}`, {
   method,
@@ -62,7 +62,7 @@ before(async () => {
 after(async () => {
   if (activityId) await prisma.activity.deleteMany({ where: { id: activityId } });
   if (createdActivityIds.length) await prisma.activity.deleteMany({ where: { id: { in: createdActivityIds } } });
-  if (tournamentId) await prisma.tournament.deleteMany({ where: { id: tournamentId } });
+  if (createdTournamentIds.length) await prisma.tournament.deleteMany({ where: { id: { in: createdTournamentIds } } });
   await prisma.user.deleteMany({ where: { email: { in: Object.keys(users).map(emailFor) } } });
   if (createdLocationIds.length) await prisma.location.deleteMany({ where: { id: { in: createdLocationIds } } });
   if (location) await prisma.location.deleteMany({ where: { id: location.id } });
@@ -311,24 +311,73 @@ test("shared database features survive refresh and enforce ownership", async () 
   const favorites = await (await request("/favorites", { token: users.player })).json();
   assert.equal(favorites.some((favorite) => favorite.locationId === location.id), true);
 
-  const tournament = await request("/tournaments", {
+  const basketballType = await prisma.activityType.upsert({
+    where: { name: "Basketball" },
+    update: {},
+    create: { name: "Basketball" },
+  });
+  const tournamentBody = {
+    name: "Integration Tournament",
+    activityTypeId: basketballType.id,
+    locationId: location.id,
+    gameFormat: "3 vs 3",
+    description: "Integration tournament details",
+    date: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    registrationDeadline: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString(),
+    externalRegistrationUrl: "https://example.test/tournament",
+    entryFee: 100,
+    slots: 2,
+  };
+  const invalidFormat = await request("/tournaments", {
+    method: "POST",
+    token: users.host,
+    body: { ...tournamentBody, gameFormat: "Mixed Doubles" },
+  });
+  assert.equal(invalidFormat.status, 400);
+  const invalidUrl = await request("/tournaments", {
+    method: "POST",
+    token: users.host,
+    body: { ...tournamentBody, externalRegistrationUrl: "javascript:alert(1)" },
+  });
+  assert.equal(invalidUrl.status, 400);
+
+  const tournamentResponse = await request("/tournaments", {
+    method: "POST",
+    token: users.host,
+    body: tournamentBody,
+  });
+  assert.equal(tournamentResponse.status, 201);
+  const tournament = await tournamentResponse.json();
+  createdTournamentIds.push(tournament.id);
+  assert.equal(tournament.gameFormat, "3 vs 3");
+  assert.equal(tournament.description, "Integration tournament details");
+  assert.ok(tournament.registrationDeadline);
+  assert.equal(tournament.externalRegistrationUrl, "https://example.test/tournament");
+
+  const tournamentId = tournament.id;
+  assert.equal((await request(`/tournaments/${tournamentId}/tracking`, { method: "POST", token: users.player })).status, 201);
+  assert.equal((await request(`/tournaments/${tournamentId}/tracking`, { method: "POST", token: users.player })).status, 409);
+  assert.equal((await request(`/tournaments/${tournamentId}/tracking`, { method: "POST", token: users.other })).status, 201);
+  assert.equal((await request(`/tournaments/${tournamentId}/tracking`, { method: "POST", token: users.host })).status, 201);
+  const listedTournament = (await (await request("/tournaments", { token: users.player })).json())
+    .find((item) => item.id === tournamentId);
+  assert.equal(listedTournament.gameFormat, "3 vs 3");
+  assert.equal(listedTournament.registrations.length, 3);
+
+  const noLinkTournamentResponse = await request("/tournaments", {
     method: "POST",
     token: users.host,
     body: {
-      name: "Integration Tournament",
-      activityTypeId: activityType.id,
-      locationId: location.id,
-      date: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-      entryFee: 100,
-      slots: 2,
+      ...tournamentBody,
+      name: "Integration Tournament Without Link",
+      gameFormat: "5 vs 5",
+      externalRegistrationUrl: null,
     },
   });
-  assert.equal(tournament.status, 201);
-  tournamentId = (await tournament.json()).id;
-  assert.equal((await request(`/tournaments/${tournamentId}/registrations`, { method: "POST", token: users.player })).status, 201);
-  assert.equal((await request(`/tournaments/${tournamentId}/registrations`, { method: "POST", token: users.player })).status, 409);
-  assert.equal((await request(`/tournaments/${tournamentId}/registrations`, { method: "POST", token: users.other })).status, 201);
-  assert.equal((await request(`/tournaments/${tournamentId}/registrations`, { method: "POST", token: users.host })).status, 409);
+  assert.equal(noLinkTournamentResponse.status, 201);
+  const noLinkTournament = await noLinkTournamentResponse.json();
+  createdTournamentIds.push(noLinkTournament.id);
+  assert.equal(noLinkTournament.externalRegistrationUrl, null);
 
   const play = await request("/plays", {
     method: "POST",
@@ -419,7 +468,7 @@ test("location deletion enforces ownership, admin access, and related-data prote
   });
   assert.equal(blockedActivityDelete.status, 409);
   assert.equal(await prisma.activity.count({ where: { locationId: location.id } }), 1);
-  assert.equal(await prisma.tournament.count({ where: { locationId: location.id } }), 1);
+  assert.equal(await prisma.tournament.count({ where: { locationId: location.id } }), createdTournamentIds.length);
 });
 
 test("Open Play deletion enforces organizer/admin access and preserves activity history", async () => {

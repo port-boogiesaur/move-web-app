@@ -16,7 +16,7 @@ export default function BottomNav() {
             to={path}
             end={path === '/'}
             className={({ isActive }) =>
-              `flex relative min-w-[48px] flex-col items-center gap-0.5 text-[10px] font-bold ${isActive ? 'text-[#006948]' : 'text-[#3d4a42]'}`
+              `relative flex min-w-0 flex-1 flex-col items-center gap-0.5 text-center text-[10px] font-bold ${isActive ? 'text-[#006948]' : 'text-[#3d4a42]'}`
             }
           >
             <span className="relative">
