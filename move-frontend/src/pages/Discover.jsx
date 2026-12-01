@@ -1,9 +1,11 @@
-import { lazy, Suspense, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { IoSearch, IoAddCircleOutline, IoPeopleOutline, IoTrophyOutline, IoArrowForward, IoHeartOutline, IoStatsChartOutline } from 'react-icons/io5';
+import { lazy, Suspense } from 'react';
+import { Link } from 'react-router-dom';
+import { IoAddCircleOutline, IoBusinessOutline, IoTennisballOutline, IoPeopleOutline, IoTrophyOutline, IoArrowForward, IoHeartOutline, IoStatsChartOutline } from 'react-icons/io5';
+import { useActivities } from '../data/activities';
 import { useTable } from '../data/db';
+import { getTournamentStatus, useTournaments } from '../data/tournaments';
 import { useUserCount } from '../data/userCount';
-import { Btn, inputCls } from '../components/ui';
+import { Btn, fmtDate, fmtTime, sportOf } from '../components/ui';
 
 const Hero3DModel = lazy(() => import('../components/Hero3DModel'));
 
@@ -15,23 +17,106 @@ const actions = [
   { to: '/leaderboard', label: 'Leaderboard', Icon: IoStatsChartOutline, tint: 'bg-[#e8def8]' },
 ];
 
-export default function Discover() {
-  const navigate = useNavigate();
-  const venues = useTable('venues');
-  const [q, setQ] = useState('');
+const quickActions = [
+  { to: '/open-play', label: 'Find a Game', Icon: IoTennisballOutline, tint: 'bg-[#85f8c4]' },
+  { to: '/book', label: 'Find a Court', Icon: IoBusinessOutline, tint: 'bg-[#d3e4fe]' },
+  { to: '/players', label: 'Find Players', Icon: IoPeopleOutline, tint: 'bg-[#dae2fd]' },
+  { to: '/tourneys', label: 'Join a Tourney', Icon: IoTrophyOutline, tint: 'bg-[#ffddb8]' },
+];
 
+export default function Discover() {
+  const venues = useTable('venues');
   const matches = useTable('matches');
+  const { activities: openPlays } = useActivities();
+  const { tournaments } = useTournaments();
   const players = useUserCount();
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  const activityAnnouncements = openPlays
+    .map((match) => {
+      const startsAt = new Date(`${match.date}T${match.time}`);
+      const remaining = match.spots == null ? null : match.spots - match.participantCount;
+      const sport = sportOf(match.sport);
+      return {
+        id: `activity-${match.id}`,
+        to: `/open-play/${encodeURIComponent(match.id)}`,
+        startsAt,
+        status: match.status,
+        remaining,
+        message: remaining == null
+          ? `${sport.emoji} ${sport.label} at ${match.venueName ?? 'Venue TBA'} · ${match.participantCount} players joined · ${fmtDate(match.date)}, ${fmtTime(match.time)}`
+          : `${sport.emoji} ${sport.label} at ${match.venueName ?? 'Venue TBA'} · Need ${remaining} ${remaining === 1 ? 'player' : 'players'} · ${fmtDate(match.date)}, ${fmtTime(match.time)}`,
+      };
+    })
+    .filter((announcement) =>
+      announcement.status === 'CONFIRMED' &&
+      Number.isFinite(announcement.startsAt.getTime()) &&
+      announcement.startsAt >= now &&
+      (announcement.remaining == null || announcement.remaining > 0));
+
+  const tournamentAnnouncements = tournaments
+    .filter((tournament) => getTournamentStatus(tournament, now) === 'Registration open')
+    .map((tournament) => ({
+      id: `tournament-${tournament.id}`,
+      to: `/tourneys/${encodeURIComponent(tournament.id)}`,
+      startsAt: new Date(`${tournament.date}T00:00:00`),
+      message: `🏆 ${tournament.name} · ${fmtDate(tournament.date)} · Registration open`,
+    }))
+    .filter((announcement) =>
+      Number.isFinite(announcement.startsAt.getTime()) && announcement.startsAt >= today);
+
+  const announcements = [...activityAnnouncements, ...tournamentAnnouncements]
+    .sort((a, b) => a.startsAt - b.startsAt)
+    .slice(0, 8);
 
   return (
     <div className="relative isolate w-full overflow-hidden">
       <div className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-24 pt-4 sm:px-5 sm:pt-5">
-        <form onSubmit={(e) => { e.preventDefault(); navigate(`/map?q=${encodeURIComponent(q)}`); }} className="relative mb-2">
-          <IoSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-[#006948]" size={20} />
-          <input className={`${inputCls} rounded-full py-3 pl-11`} placeholder="Search courts, clubs, or matches…" value={q} onChange={(e) => setQ(e.target.value)} />
-        </form>
+        <section aria-label="Activity and tournament announcements" className="mb-3 flex min-w-0 items-center gap-2 rounded-2xl bg-white px-3 py-2 shadow-sm ring-1 ring-[#0b1c30]/5">
+          <span className="shrink-0 rounded-full bg-[#d7f5e6] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-[#006948]">MOVE updates</span>
+          <div
+            aria-label="Scroll announcements"
+            className="min-w-0 flex-1 snap-x snap-mandatory overflow-x-auto overscroll-x-contain scroll-smooth"
+            role="region"
+            tabIndex={0}
+          >
+            {announcements.length ? (
+              <div className="flex w-max min-w-full gap-2">
+                {announcements.map((announcement) => (
+                  <Link
+                    key={announcement.id}
+                    to={announcement.to}
+                    className="flex max-w-[75vw] shrink-0 snap-start items-center gap-1.5 rounded-xl bg-[#eff4ff] px-3 py-2 text-sm font-semibold text-[#0b1c30] transition hover:bg-[#e5eeff] sm:max-w-[28rem]"
+                  >
+                    <span className="min-w-0 truncate">{announcement.message}</span>
+                    <IoArrowForward className="shrink-0 text-[#006948]" size={15} />
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <p className="px-2 py-1 text-sm text-[#565e74]">No upcoming announcements. Check back soon.</p>
+            )}
+          </div>
+        </section>
 
-        <section className="-mt-2 mb-4 grid overflow-hidden rounded-3xl bg-transparent shadow-lg shadow-[#0b1c30]/5 ring-1 ring-[#0b1c30]/5 md:grid-cols-[1.15fr_0.85fr]">
+        <section aria-labelledby="discover-actions-heading" className="mb-4">
+          <h2 id="discover-actions-heading" className="mb-2 text-base font-bold">What do you want to do?</h2>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {quickActions.map(({ to, label, Icon, tint }) => (
+              <Link
+                key={to}
+                to={to}
+                className="flex min-w-0 items-center gap-2 rounded-2xl bg-white p-2.5 shadow-sm ring-1 ring-[#0b1c30]/5 transition hover:-translate-y-0.5 hover:shadow-md active:scale-95 sm:gap-2.5 sm:p-3"
+              >
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${tint}`}><Icon size={19} /></span>
+                <span className="min-w-0 break-words text-sm font-bold leading-snug">{label}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        <section className="mb-4 grid overflow-hidden rounded-3xl bg-transparent shadow-lg shadow-[#0b1c30]/5 ring-1 ring-[#0b1c30]/5 md:grid-cols-[1.15fr_0.85fr]">
           <div className="flex flex-col justify-center gap-2.5 bg-white p-5 md:p-6">
             <p className="text-sm font-bold text-[#006948]">Cebu weekend showdown · 40+ matches</p>
             <h1 className="bg-gradient-to-r from-[#0b1c30] via-[#0b1c30] to-[#006948] bg-clip-text text-3xl font-extrabold leading-tight tracking-tight text-transparent md:text-4xl">Open Play Weekend in Cebu</h1>
