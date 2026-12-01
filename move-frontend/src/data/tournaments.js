@@ -12,9 +12,11 @@ export function useTournaments() {
     venueId: row.location.id,
     venueName: row.location.name,
     date: row.date.slice(0, 10),
+    dateTime: row.date,
     fee: row.entryFee,
     slots: row.slots,
-    registrations: row.registrations.map((registration) => registration.name),
+    organizerName: row.organizer.name,
+    registered: row.registrations.map((registration) => registration.name),
     registeredByMe: row.registrations.some((registration) => registration.userId === user?.id),
   }));
   return { tournaments, loading, error };

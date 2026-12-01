@@ -10,6 +10,7 @@ import BookCourt from './pages/BookCourt';
 import HostPlay from './pages/HostPlay';
 import FindPlayers from './pages/FindPlayers';
 import Tourneys from './pages/Tourneys';
+import TournamentDetail from './pages/TournamentDetail';
 import VenueDetails from './pages/VenueDetails';
 import AddCourt from './pages/AddCourt';
 import AddTourney from './pages/AddTourney';
@@ -49,6 +50,7 @@ export default function App() {
         <Route path="/host" element={<HostPlay />} />
         <Route path="/players" element={<FindPlayers />} />
         <Route path="/tourneys" element={<Tourneys />} />
+        <Route path="/tourneys/:id" element={<TournamentDetail />} />
         <Route path="/venue/:id" element={<VenueDetails />} />
         <Route path="/courts/new" element={<AddCourt />} />
         <Route path="/tourneys/new" element={<AddTourney />} />
